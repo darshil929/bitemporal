@@ -19,6 +19,7 @@ export type RunProgress = components["schemas"]["ProgressResponse"];
 export const ADMIN_ONLY = "Only an admin starts a sync";
 export const INDIA_TIME = "Times in India time";
 export const START_FAILED = "The sync could not be requested. Try again.";
+export const CANCEL_FAILED = "The sync could not be cancelled. Try again.";
 export const NOTHING_STARTED =
   "Nothing was started and nothing changed. The request is kept with its reason.";
 
@@ -154,7 +155,23 @@ export function refusalSentence(refusal: Record<string, unknown>): string {
 }
 
 /** Who asked and when, and what follows: the start within 30 seconds, or the start itself. */
-export function requestLine(request: FlowRequest): string {
+export function requestLine(
+  request: FlowRequest,
+  {
+    stage,
+    publishedDay,
+  }: { stage?: Stage | null; publishedDay?: string | null } = {},
+): string {
+  const kept = publishedDay
+    ? ` The pages keep showing ${formatDate(publishedDay)}.`
+    : "";
+  if (request.status === "cancelled") {
+    return `Days already stored stay stored.${kept}`;
+  }
+  if (request.is_cancelling) {
+    const step = stage ? `: ${STAGE_LABELS[stage].toLowerCase()}` : "";
+    return `Stops after the step under way${step}.`;
+  }
   const by = request.requested_by ? ` by ${request.requested_by}` : "";
   const asked = `Requested ${formatDateTime(request.requested_at)}${by}.`;
   if (request.status === "requested") {
@@ -186,4 +203,39 @@ export function stageRows({ stages, time_left }: RunProgress): ProgressRow[] {
         ? `About ${time_left.minutes} min left, from the median of the three syncs before this one`
         : undefined,
   }));
+}
+
+/** What cancelling a run changes, stated before it is asked for. */
+export function cancelChanges(publishedDay: string | null): string[] {
+  return [
+    "Days already stored stay stored",
+    ...(publishedDay
+      ? [`The pages keep showing ${formatDate(publishedDay)}`]
+      : []),
+    "The models and features of this run are not built",
+  ];
+}
+
+/** A cancelled run's stages: the one under way stopped where the run ended, those after it not run. */
+export function cancelledRows(
+  progress: RunProgress,
+  finishedAt: string | null,
+): ProgressRow[] {
+  const rows = stageRows(progress);
+  const stopped = rows.findIndex((row) => row.state !== "done");
+  const at = finishedAt
+    ? ` at ${formatDateTime(finishedAt).split(", ")[1]}`
+    : "";
+  return rows.map((row, index) =>
+    index < stopped || stopped === -1
+      ? row
+      : index === stopped
+        ? {
+            ...row,
+            state: "skipped",
+            value: "Cancelled",
+            detail: `Stopped${at}; nothing it wrote was published`,
+          }
+        : { ...row, state: "skipped", value: "Not run" },
+  );
 }
