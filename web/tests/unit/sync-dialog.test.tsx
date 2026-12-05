@@ -302,6 +302,49 @@ test("a range the API refuses is said beside the days", async () => {
   );
 });
 
+// The sync of 4 to 10 Oct as it ran at 21:15: five stages done, the models running.
+const PROGRESS = {
+  status: "running",
+  current_stage: "models",
+  time_left: { minutes: 11, seconds: 640 },
+  stages: [
+    ...["prices", "identity", "delivery", "actions", "names"].map((stage) => ({
+      stage,
+      state: "done",
+    })),
+    { stage: "models", state: "running" },
+    { stage: "features", state: "pending" },
+    { stage: "checks", state: "pending" },
+  ],
+  fetches: {
+    first_day: "2026-10-04",
+    last_day: "2026-10-10",
+    years: null,
+    failures: [],
+    days: [
+      {
+        day: "2026-10-09",
+        outcomes: {
+          bse_bhavcopy: "succeeded",
+          nse_bhavcopy: "succeeded",
+          bse_delivery: "succeeded",
+        },
+        rows: { bse_bhavcopy: 4683, nse_bhavcopy: 2347, bse_delivery: 4651 },
+      },
+      {
+        day: "2026-10-10",
+        outcomes: {
+          bse_bhavcopy: "not_published",
+          nse_bhavcopy: "not_published",
+          bse_delivery: "not_published",
+          nse_delivery: "failed",
+        },
+        rows: {},
+      },
+    ],
+  },
+};
+
 test("while a sync runs the button names its stage and time left, and opens the run", async () => {
   const started: FlowRequest = {
     ...REQUEST,
@@ -311,7 +354,10 @@ test("while a sync runs the button names its stage and time left, and opens the 
     status: "started",
     started_at: "2026-10-10T15:29:00+00:00",
   };
-  answering(RUNNING, { "GET /data/requests/7": [200, started] });
+  answering(RUNNING, {
+    "GET /data/requests/7": [200, started],
+    "GET /data/requests/7/progress": [200, PROGRESS],
+  });
   showButton(true);
 
   fireEvent.click(
@@ -327,6 +373,33 @@ test("while a sync runs the button names its stage and time left, and opens the 
     ),
   ).toBeTruthy();
   expect(within(dialog).getByText("Running")).toBeTruthy();
+  expect(
+    (await within(dialog).findAllByRole("listitem")).map((item) => [
+      item.getAttribute("data-state"),
+      item.textContent,
+    ]),
+  ).toEqual([
+    ["done", "Prices"],
+    ["done", "Identity and trading days"],
+    ["done", "Delivery"],
+    ["done", "Corporate actions"],
+    ["done", "Names"],
+    [
+      "running",
+      "Models and their testsAbout 11 min left, from the median of the three syncs before this one",
+    ],
+    ["pending", "Features and their checks"],
+    ["pending", "Checks"],
+  ]);
+  expect(
+    within(within(dialog).getByRole("table"))
+      .getAllByRole("row")
+      .map((row) => row.textContent),
+  ).toEqual([
+    "DayBSE pricesNSE pricesBSE deliveryNSE delivery",
+    "Fri 9 Oct 20264,6832,3474,651Pending",
+    "Sat 10 Oct 2026Not publishedNot publishedNot publishedFailed",
+  ]);
 });
 
 test("a member opening the dialog by its address reads why there is no Start", async () => {

@@ -1,3 +1,4 @@
+import type { ProgressRow } from "@/components/status/ProgressList";
 import type { components } from "@/lib/api";
 import { type DataStatus, headline, STAGE_WORDS } from "@/lib/data-status";
 import {
@@ -13,6 +14,7 @@ type Stage = NonNullable<Running["current_stage"]>;
 type Duration = components["schemas"]["DurationResponse"];
 export type SyncEstimate = components["schemas"]["SyncEstimateResponse"];
 export type FlowRequest = components["schemas"]["FlowRequestResponse"];
+export type RunProgress = components["schemas"]["ProgressResponse"];
 
 export const ADMIN_ONLY = "Only an admin starts a sync";
 export const INDIA_TIME = "Times in India time";
@@ -171,4 +173,17 @@ export function memberLine(status: DataStatus): string {
       ? `A sync is running for ${formatDayRange(running.first_day, running.last_day)}.`
       : "No sync running."
   }`;
+}
+
+/** Each stage of a run as it stands, the one running with the time left by the last runs' medians. */
+export function stageRows({ stages, time_left }: RunProgress): ProgressRow[] {
+  return stages.map(({ stage, state }) => ({
+    key: stage,
+    label: STAGE_LABELS[stage],
+    state,
+    detail:
+      state === "running" && time_left
+        ? `About ${time_left.minutes} min left, from the median of the three syncs before this one`
+        : undefined,
+  }));
 }
