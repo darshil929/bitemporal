@@ -30,7 +30,7 @@ export const STATE_WORDS: Record<DataState, string> = {
   unknown: "Unknown",
 };
 
-const STAGE_WORDS: Record<Stage, string> = {
+export const STAGE_WORDS: Record<Stage, string> = {
   prices: "prices",
   identity: "identity",
   delivery: "delivery",
