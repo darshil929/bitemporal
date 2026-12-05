@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { QueryProvider } from "@/components/layout/QueryProvider";
 import { SyncButton } from "@/components/layout/SyncButton";
 import type { DataStatus } from "@/lib/data-status";
-import type { SyncEstimate } from "@/lib/sync-requests";
+import type { FlowRequest, SyncEstimate } from "@/lib/sync-requests";
 
 // The client takes fetch and Request when created, so both are replaced before it loads.
 const fetchMock = vi.hoisted(() => {
@@ -94,15 +94,53 @@ const IDLE: DataStatus = {
   running: null,
 };
 
-function answering(status: DataStatus): void {
+const RUNNING: DataStatus = {
+  ...IDLE,
+  state: "updating",
+  running: {
+    request_id: 7,
+    flow: "sync",
+    first_day: "2026-10-04",
+    last_day: "2026-10-10",
+    status: "running",
+    requested_at: "2026-10-10T15:28:40+00:00",
+    started_at: "2026-10-10T15:29:00+00:00",
+    current_stage: "models",
+    time_left: { minutes: 14, seconds: 820 },
+  },
+};
+
+const REQUEST: FlowRequest = {
+  id: 9,
+  flow: "sync",
+  first_day: "2026-10-05",
+  last_day: "2026-10-11",
+  status: "requested",
+  is_cancelling: false,
+  requested_by: "Darshil Thakkar",
+  requested_at: "2026-10-11T18:11:00+00:00",
+  started_at: null,
+  finished_at: null,
+  refusal: null,
+  runs: [],
+};
+
+type Routes = Record<string, [number, unknown]>;
+
+function answering(status: DataStatus, routes: Routes = {}): void {
   fetchMock.mockImplementation(async (request) => {
     const url = new URL(request?.url ?? "/", window.location.href);
-    const body = url.pathname.endsWith("/data/sync/estimate")
-      ? url.searchParams.get("first_day") === "2026-10-07"
-        ? estimateOf("2026-10-07", 3)
-        : estimateOf("2026-10-05", 5)
-      : status;
+    const path = url.pathname.replace(/^\/api/, "");
+    const [code, body] = routes[`${request?.method} ${path}`] ?? [
+      200,
+      path === "/data/sync/estimate"
+        ? url.searchParams.get("first_day") === "2026-10-07"
+          ? estimateOf("2026-10-07", 3)
+          : estimateOf("2026-10-05", 5)
+        : status,
+    ];
     return new Response(JSON.stringify(body), {
+      status: code,
       headers: { "Content-Type": "application/json" },
     });
   });
@@ -167,4 +205,114 @@ test("a member's Sync button is off and reads no estimate", async () => {
       request?.url.includes("/data/sync/estimate"),
     ),
   ).toBe(false);
+});
+
+async function startFrom(routes: Routes) {
+  answering(IDLE, routes);
+  showButton(true);
+  fireEvent.click(await screen.findByRole("button", { name: "Sync" }));
+  const dialog = await screen.findByRole("dialog", { name: "Sync" });
+  await within(dialog).findByText("About 33 minutes.");
+  fireEvent.click(button("Start"));
+  return dialog;
+}
+
+test("Start writes the request over the range and shows it waiting on every stage", async () => {
+  const dialog = await startFrom({ "POST /data/sync": [202, REQUEST] });
+
+  expect(
+    await within(dialog).findByText(
+      "Requested 11 Oct 2026, 23:41 by Darshil Thakkar. Starting within about 30 seconds.",
+    ),
+  ).toBeTruthy();
+  expect(
+    within(dialog)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual([
+    "Prices",
+    "Identity and trading days",
+    "Delivery",
+    "Corporate actions",
+    "Names",
+    "Models and their tests",
+    "Features and their checks",
+    "Checks",
+  ]);
+  const posted = fetchMock.mock.calls.find(([r]) => r?.method === "POST");
+  expect(await posted?.[0].json()).toEqual({
+    first_day: "2026-10-05",
+    last_day: "2026-10-11",
+  });
+});
+
+test("a request already waiting opens in place of a second, its refusal as a sentence", async () => {
+  const refused: FlowRequest = {
+    ...REQUEST,
+    status: "refused",
+    refusal: {
+      reason: "flow_running",
+      flow: "sync",
+      first_day: "2026-10-04",
+      last_day: "2026-10-10",
+      started_at: "2026-10-10T15:29:00+00:00",
+    },
+  };
+  const dialog = await startFrom({
+    "POST /data/sync": [
+      409,
+      { detail: { reason: "request_pending", request_id: 9 } },
+    ],
+    "GET /data/requests/9": [200, refused],
+  });
+
+  expect(
+    await within(dialog).findByText(
+      "Another sync is running: 4 to 10 Oct 2026, started 10 Oct, 20:59.",
+    ),
+  ).toBeTruthy();
+  expect(within(dialog).getByText("Refused")).toBeTruthy();
+  expect(
+    within(dialog).getByText(
+      "Nothing was started and nothing changed. The request is kept with its reason.",
+    ),
+  ).toBeTruthy();
+  expect(within(dialog).queryByRole("button", { name: "Start" })).toBeNull();
+});
+
+test("a range the API refuses is said beside the days", async () => {
+  const dialog = await startFrom({
+    "POST /data/sync": [422, { detail: { reason: "after_today" } }],
+  });
+
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    "The range ends after today in India",
+  );
+});
+
+test("while a sync runs the button names its stage and time left, and opens the run", async () => {
+  const started: FlowRequest = {
+    ...REQUEST,
+    id: 7,
+    first_day: "2026-10-04",
+    last_day: "2026-10-10",
+    status: "started",
+    started_at: "2026-10-10T15:29:00+00:00",
+  };
+  answering(RUNNING, { "GET /data/requests/7": [200, started] });
+  showButton(true);
+
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Syncing, models, about 14 min left",
+    }),
+  );
+
+  const dialog = await screen.findByRole("dialog", { name: "Sync" });
+  expect(
+    await within(dialog).findByText(
+      "4 to 10 Oct 2026. Started 10 Oct 2026, 20:59, requested by Darshil Thakkar.",
+    ),
+  ).toBeTruthy();
+  expect(within(dialog).getByText("Running")).toBeTruthy();
 });

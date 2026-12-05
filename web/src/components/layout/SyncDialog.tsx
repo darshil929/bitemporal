@@ -1,32 +1,61 @@
 "use client";
 
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Clock, type LucideIcon, TriangleAlert } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
 import { cn } from "cn";
 
 import { Button } from "@/components/controls/Button";
 import { DayRangeInput } from "@/components/controls/DayRangeInput";
+import { Banner } from "@/components/layout/Banner";
 import { Dialog, DialogActions } from "@/components/layout/Dialog";
 import { Skeleton } from "@/components/layout/Skeleton";
+import { ProgressList } from "@/components/status/ProgressList";
+import { StatusPill } from "@/components/status/StatusPill";
 import { type DataTableColumn, DataTable } from "@/components/tables/DataTable";
-import { apiQueries } from "@/lib/api-client";
-import { formatCount } from "@/lib/format";
+import { apiClient, apiQueries } from "@/lib/api-client";
+import type { DataStatus } from "@/lib/data-status";
+import { formatCount, formatDayRange } from "@/lib/format";
 import {
   estimateBasis,
   estimateHeadline,
   estimateRows,
   estimateSplit,
+  type FlowRequest,
   INDIA_TIME,
+  NOTHING_STARTED,
+  RANGE_REFUSALS,
   rangeBounds,
+  refusalSentence,
+  requestLine,
+  STAGE_LABELS,
+  START_FAILED,
   type SyncEstimate,
 } from "@/lib/sync-requests";
 
 type Range = Readonly<{ first_day: string; last_day: string }>;
 type EstimateRow = ReturnType<typeof estimateRows>[number];
 
+// A request is read again every five seconds until the flows take it up or refuse it.
+const READ_REQUEST_EVERY_MS = 5_000;
 const SUBTITLE =
   "Brings the data up to date over a range of days, the seven ending today by default.";
 const ESTIMATE_FAILED = "The estimate is unavailable. Try again.";
+
+const PENDING_STAGES = Object.entries(STAGE_LABELS).map(([key, label]) => ({
+  key,
+  label,
+  state: "pending" as const,
+}));
+
+const REQUEST_PILLS: Record<FlowRequest["status"], [string, LucideIcon?]> = {
+  requested: ["Requested", Clock],
+  started: ["Running", Clock],
+  refused: ["Refused", TriangleAlert],
+  finished: ["Finished"],
+  cancelled: ["Cancelled"],
+};
 
 const countColumn = (
   key: "days" | "held" | "to_request" | "asked_again",
@@ -79,25 +108,148 @@ function EstimateFigures({
   );
 }
 
-// A range of days and what a sync over it asks each daily file for and takes.
+function StatusLine({
+  pill,
+  children,
+}: Readonly<{ pill: ReactNode; children: ReactNode }>) {
+  return (
+    <div className="flex items-center gap-2.5">
+      {pill}
+      <p className="text-cell leading-[1.45] text-text-muted tabular-nums">
+        {children}
+      </p>
+    </div>
+  );
+}
+
+// A request as it stands: who asked and when, why the flows refused it, or the stages it waits on.
+function RequestBody({ request }: Readonly<{ request?: FlowRequest }>) {
+  if (!request) return <Skeleton className="h-24 w-full" />;
+  const [word, icon] = request.is_cancelling
+    ? ["Cancelling", Clock]
+    : REQUEST_PILLS[request.status];
+  const isRefused = request.status === "refused";
+  return (
+    <>
+      <StatusLine
+        pill={
+          <StatusPill tone={isRefused ? "flag" : "neutral"} icon={icon}>
+            {word}
+          </StatusPill>
+        }
+      >
+        {requestLine(request)}
+      </StatusLine>
+      {isRefused && request.refusal ? (
+        <>
+          <Banner>{refusalSentence(request.refusal)}</Banner>
+          <p className="text-cell leading-normal text-text-muted">
+            {NOTHING_STARTED}
+          </p>
+        </>
+      ) : null}
+      {request.status === "requested" ? (
+        <ProgressList rows={PENDING_STAGES} />
+      ) : null}
+    </>
+  );
+}
+
+function detailOf(error: unknown): Record<string, unknown> {
+  const detail = (error as { detail?: unknown } | null | undefined)?.detail;
+  return typeof detail === "object" && detail !== null
+    ? (detail as Record<string, unknown>)
+    : {};
+}
+
+// A range of days and what a sync over it asks each daily file for and takes, then the request
+// Start writes.
 export function SyncDialog({
   open,
   onClose,
-}: Readonly<{ open: boolean; onClose: () => void }>) {
+  status,
+}: Readonly<{
+  open: boolean;
+  onClose: () => void;
+  status: DataStatus | null;
+}>) {
+  const queryClient = useQueryClient();
+  const [requestId, setRequestId] = useState<number | null>(null);
   const [range, setRange] = useState<Range | null>(null);
+  const [rangeError, setRangeError] = useState<string>();
+  const [isStarting, setIsStarting] = useState(false);
+  const [hasStartFailed, setHasStartFailed] = useState(false);
+  const runningId = status?.running?.request_id ?? null;
+  // A request waiting or running when the dialog opens stays shown once it ends.
+  if (open && requestId === null && runningId !== null) {
+    setRequestId(runningId);
+  }
+  const isEstimate = requestId === null;
   const estimate = apiQueries.useQuery(
     "get",
     "/data/sync/estimate",
     { params: { query: range ?? {} } },
-    { enabled: open, placeholderData: (previous) => previous, staleTime: 0 },
+    {
+      enabled: open && isEstimate,
+      placeholderData: (previous) => previous,
+      staleTime: 0,
+    },
+  );
+  const request = apiQueries.useQuery(
+    "get",
+    "/data/requests/{request_id}",
+    { params: { path: { request_id: requestId ?? 0 } } },
+    {
+      enabled: open && requestId !== null,
+      refetchInterval: (query) =>
+        query.state.data?.status === "requested"
+          ? READ_REQUEST_EVERY_MS
+          : false,
+    },
   );
   const data = estimate.data;
   const shown = range ?? data?.requests;
 
   function close() {
+    setRequestId(null);
     setRange(null);
+    setRangeError(undefined);
+    setHasStartFailed(false);
     onClose();
   }
+
+  async function start({ first_day, last_day }: Range) {
+    setIsStarting(true);
+    setHasStartFailed(false);
+    const answer = await apiClient
+      .POST("/data/sync", { body: { first_day, last_day } })
+      .catch(() => null);
+    setIsStarting(false);
+    void queryClient.invalidateQueries({ queryKey: ["get", "/data/status"] });
+    if (answer?.data) {
+      const path = { request_id: answer.data.id };
+      const { queryKey } = apiQueries.queryOptions(
+        "get",
+        "/data/requests/{request_id}",
+        { params: { path } },
+      );
+      queryClient.setQueryData(queryKey, answer.data);
+      return setRequestId(answer.data.id);
+    }
+    const detail = detailOf(answer?.error);
+    if (typeof detail.request_id === "number") {
+      return setRequestId(detail.request_id);
+    }
+    const refused = RANGE_REFUSALS[String(detail.reason)];
+    if (refused) return setRangeError(refused);
+    setHasStartFailed(true);
+  }
+
+  const shownRequest = request.data;
+  const subtitle = isEstimate
+    ? SUBTITLE
+    : shownRequest &&
+      formatDayRange(shownRequest.first_day, shownRequest.last_day);
 
   return (
     <Dialog
@@ -106,7 +258,7 @@ export function SyncDialog({
         if (!next) close();
       }}
       title="Sync"
-      subtitle={SUBTITLE}
+      subtitle={subtitle}
       width="large"
       footer={
         <DialogActions
@@ -115,11 +267,31 @@ export function SyncDialog({
               {INDIA_TIME}
             </span>
           }
-          right={<Button onClick={close}>Cancel</Button>}
+          right={
+            isEstimate ? (
+              <>
+                <Button onClick={close}>Cancel</Button>
+                <Button
+                  kind="primary"
+                  isBusy={isStarting}
+                  disabled={!shown || estimate.isPlaceholderData}
+                  onClick={() => shown && void start(shown)}
+                >
+                  Start
+                </Button>
+              </>
+            ) : (
+              <Button kind="primary" onClick={close}>
+                Close
+              </Button>
+            )
+          }
         />
       }
     >
-      {data && shown ? (
+      {requestId !== null ? (
+        <RequestBody request={shownRequest} />
+      ) : data && shown ? (
         <>
           <fieldset className="flex flex-col gap-1.5">
             <legend className="mb-1.5 text-header text-text-muted">Days</legend>
@@ -129,15 +301,21 @@ export function SyncDialog({
               minDay={data.history_first_day ?? data.requests.first_day}
               maxDay={data.today}
               bounds={rangeBounds(data)}
-              onChange={(first_day, last_day) =>
-                setRange({ first_day, last_day })
-              }
+              error={rangeError}
+              disabled={isStarting}
+              onChange={(first_day, last_day) => {
+                setRange({ first_day, last_day });
+                setRangeError(undefined);
+              }}
             />
           </fieldset>
           <EstimateFigures
             estimate={data}
             isStale={estimate.isPlaceholderData}
           />
+          {hasStartFailed ? (
+            <p className="text-cell leading-normal text-flag">{START_FAILED}</p>
+          ) : null}
         </>
       ) : estimate.isError ? (
         <p className="text-cell leading-normal text-flag">{ESTIMATE_FAILED}</p>
