@@ -65,11 +65,11 @@ export function Dialog({
             if (!canClose) event.preventDefault();
           }}
           className={cn(
-            "fixed top-[50%] left-[50%] z-50 w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] overflow-hidden rounded-sm border border-border-strong bg-surface-raised outline-none",
+            "fixed top-[50%] left-[50%] z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-sm border border-border-strong bg-surface-raised outline-none",
             WIDTHS[width],
           )}
         >
-          <div className="flex items-start justify-between gap-4 px-5 pt-4">
+          <div className="flex shrink-0 items-start justify-between gap-4 px-5 pt-4">
             <div className="flex flex-col gap-1">
               <DialogTitle className="text-heading leading-normal text-text">
                 {title}
@@ -89,9 +89,13 @@ export function Dialog({
               className="size-7 shrink-0"
             />
           </div>
-          <div className="flex flex-col gap-4 px-5 pt-4 pb-5">{children}</div>
+          {/* A body taller than the window scrolls between the title and the actions, each part
+              of it keeping its own height. */}
+          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 pt-4 pb-5 [&>*]:shrink-0">
+            {children}
+          </div>
           {footer ? (
-            <div className="flex items-center justify-between gap-3 border-t border-border px-5 py-3">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-5 py-3">
               {footer}
             </div>
           ) : null}

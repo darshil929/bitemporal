@@ -30,6 +30,27 @@ test("a dialog shows its title, subtitle, body, and footer, and closes on its cl
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
 
+test("a dialog fits the window, its body scrolling between the title and the actions", () => {
+  render(
+    <Dialog
+      open
+      onOpenChange={vi.fn()}
+      title="Sync"
+      footer={<DialogActions right={<span>Close slot</span>} />}
+    >
+      <p>Days table</p>
+    </Dialog>,
+  );
+
+  const body = screen.getByText("Days table").parentElement;
+  expect(screen.getByRole("dialog").className).toContain(
+    "max-h-[calc(100dvh-2rem)]",
+  );
+  expect(body?.className).toContain("overflow-y-auto");
+  expect(body?.contains(screen.getByText("Sync"))).toBe(false);
+  expect(body?.contains(screen.getByText("Close slot"))).toBe(false);
+});
+
 test("a dialog blocks dismissal while canClose is false", () => {
   const onOpenChange = vi.fn();
   render(
