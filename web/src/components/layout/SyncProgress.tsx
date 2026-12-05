@@ -8,9 +8,9 @@ import { type DataTableColumn, DataTable } from "@/components/tables/DataTable";
 import type { components } from "@/lib/api";
 import { apiQueries } from "@/lib/api-client";
 import { formatCount, formatWeekday } from "@/lib/format";
-import { DAILY_SOURCES, type DailySourceKey } from "@/lib/run-history";
 import {
   cancelledRows,
+  DAILY_FILES,
   type FlowRequest,
   type RunProgress,
   stageRows,
@@ -28,7 +28,7 @@ const UNDER_WAY = new Set<RunProgress["status"]>([
 const DAYS_NOTE =
   "Rows stored per day and file. A weekend or holiday is not published.";
 
-function dayCell(day: DayAnswers, source: DailySourceKey): ReactNode {
+function dayCell(day: DayAnswers, source: string): ReactNode {
   const outcome = day.outcomes[source];
   const rows = day.rows[source];
   if (outcome === undefined) {
@@ -43,7 +43,7 @@ function dayCell(day: DayAnswers, source: DailySourceKey): ReactNode {
 
 const DAY_COLUMNS: readonly DataTableColumn<DayAnswers>[] = [
   { key: "day", header: "Day", cell: (day) => formatWeekday(day.day) },
-  ...DAILY_SOURCES.map<DataTableColumn<DayAnswers>>(([key, header]) => ({
+  ...DAILY_FILES.map<DataTableColumn<DayAnswers>>(([key, header]) => ({
     key,
     header,
     width: "112px",

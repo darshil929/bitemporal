@@ -73,8 +73,8 @@ function estimateOf(first_day: string, held: number): SyncEstimate {
       last_day: "2026-10-11",
       duration: { minutes: 1, seconds: 16 },
       sources: [
-        "bse_bhavcopy",
-        "nse_bhavcopy",
+        "bse_bhavcopy_equity",
+        "nse_bhavcopy_equity",
         "bse_delivery",
         "nse_delivery",
       ].map((source) => days(source, held)),
@@ -326,17 +326,21 @@ const PROGRESS = {
       {
         day: "2026-10-09",
         outcomes: {
-          bse_bhavcopy: "succeeded",
-          nse_bhavcopy: "succeeded",
+          bse_bhavcopy_equity: "succeeded",
+          nse_bhavcopy_equity: "succeeded",
           bse_delivery: "succeeded",
         },
-        rows: { bse_bhavcopy: 4683, nse_bhavcopy: 2347, bse_delivery: 4651 },
+        rows: {
+          bse_bhavcopy_equity: 4683,
+          nse_bhavcopy_equity: 2347,
+          bse_delivery: 4651,
+        },
       },
       {
         day: "2026-10-10",
         outcomes: {
-          bse_bhavcopy: "not_published",
-          nse_bhavcopy: "not_published",
+          bse_bhavcopy_equity: "not_published",
+          nse_bhavcopy_equity: "not_published",
           bse_delivery: "not_published",
           nse_delivery: "failed",
         },
