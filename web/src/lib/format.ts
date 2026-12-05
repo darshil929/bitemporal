@@ -210,6 +210,15 @@ export function formatDateTime(isoTimestamp: string): string {
   return `${formatDate(day)}, ${parts.hour}:${parts.minute}`;
 }
 
+/** A moment in India time without its year, beside days that name it: `10 Oct, 20:59`. */
+export function formatShortDateTime(
+  isoTimestamp: string,
+  separator = ", ",
+): string {
+  const [day, time] = formatDateTime(isoTimestamp).split(", ");
+  return `${day.slice(0, day.lastIndexOf(" "))}${separator}${time}`;
+}
+
 /** A start and end in India time, naming the day once when both fall on it:
  * `11 Oct 2026, 23:14 to 23:34`, or `11 Oct 2026, 23:50 to 12 Oct 2026, 00:12`. */
 export function formatTimeRange(startIso: string, endIso: string): string {

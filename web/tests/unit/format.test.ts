@@ -16,6 +16,7 @@ import {
   formatPrice,
   formatReturn,
   formatShortDate,
+  formatShortDateTime,
   formatTimeRange,
   formatVolume,
 } from "@/lib/format";
@@ -97,6 +98,13 @@ describe("days and moments", () => {
 
   test("a moment late in the evening in UTC is the next day in India", () => {
     expect(formatDateTime("2026-10-10T19:30:00Z")).toBe("11 Oct 2026, 01:00");
+  });
+
+  test("a moment beside days that name its year reads without it", () => {
+    expect(formatShortDateTime("2026-10-10T15:29:00Z")).toBe("10 Oct, 20:59");
+    expect(formatShortDateTime("2026-10-11T17:44:00Z", " ")).toBe(
+      "11 Oct 23:14",
+    );
   });
 
   test("a time range names the day once when start and end share it in India", () => {

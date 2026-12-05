@@ -1,0 +1,159 @@
+import type { components } from "@/lib/api";
+import { type DataStatus, headline, STAGE_WORDS } from "@/lib/data-status";
+import {
+  formatDate,
+  formatDateTime,
+  formatDayRange,
+  formatShortDateTime,
+} from "@/lib/format";
+import { DAILY_SOURCES } from "@/lib/run-history";
+
+type Running = components["schemas"]["RunningSyncResponse"];
+type Duration = components["schemas"]["DurationResponse"];
+export type SyncEstimate = components["schemas"]["SyncEstimateResponse"];
+export type FlowRequest = components["schemas"]["FlowRequestResponse"];
+
+export const ADMIN_ONLY = "Only an admin starts a sync";
+export const INDIA_TIME = "Times in India time";
+
+export const RANGE_REFUSALS: Readonly<Record<string, string>> = {
+  range_reversed: "The first day comes after the last",
+  before_history: "The range starts before the first day held",
+  after_today: "The range ends after today in India",
+};
+
+const FIXED_STAGES: readonly [string, string][] = [
+  ["models", "models and their tests"],
+  ["features", "features"],
+  ["other", "identity and the rest"],
+];
+const RUN_COUNTS = ["", "one", "two", "three"];
+const ASKED_AGAIN =
+  "The two most recent days held are asked for again, in case a file was corrected.";
+
+/** The Sync button's words: idle, waiting to start, or the stage under way and the time left. */
+export function syncButtonText(running: Running | null): string {
+  if (running === null) return "Sync";
+  const isHistory = running.flow === "bootstrap";
+  if (running.status === "cancelling") {
+    return isHistory ? "Cancelling history load" : "Cancelling sync";
+  }
+  if (running.status === "requested") {
+    return isHistory ? "History load requested" : "Sync requested";
+  }
+  const stage = running.current_stage && STAGE_WORDS[running.current_stage];
+  const left =
+    running.time_left && `about ${running.time_left.minutes} min left`;
+  return [isHistory ? "Loading history" : "Syncing", stage, left]
+    .filter(Boolean)
+    .join(", ");
+}
+
+const about = (duration: Duration): string =>
+  duration.seconds < 60 ? "under a minute" : `about ${duration.minutes}`;
+
+/** The typical duration in whole minutes, and the range of the runs it is the median of. */
+export function estimateHeadline({ typical, fixed }: SyncEstimate): {
+  typical: string;
+  range: string | null;
+} {
+  if (typical === null || fixed === null) {
+    return { typical: "Not yet measured.", range: null };
+  }
+  const minutes = typical.minutes;
+  const runs = fixed.last_runs.length;
+  const { min_run: low, max_run: high } = fixed;
+  return {
+    typical:
+      typical.seconds < 60
+        ? "Under a minute."
+        : `About ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+    range:
+      `The last ${RUN_COUNTS[runs] ?? runs} took ${low.minutes}` +
+      (high.minutes === low.minutes ? "." : ` to ${high.minutes}.`),
+  };
+}
+
+/** The duration's split: the requests, then each step's median. */
+export function estimateSplit({ requests, fixed }: SyncEstimate): string {
+  const steps = FIXED_STAGES.flatMap(([stage, words]) => {
+    const duration = fixed?.stages[stage];
+    return duration ? [`${words} ${about(duration)}`] : [];
+  });
+  return `${[`Requests ${about(requests.duration)}`, ...steps].join("; ")}.`;
+}
+
+export function estimateBasis({ fixed }: SyncEstimate): string {
+  if (fixed === null) return ASKED_AGAIN;
+  const started = fixed.basis_started_at
+    .map((moment) => formatShortDateTime(moment, " "))
+    .join(", ");
+  return `From the syncs started ${started}. ${ASKED_AGAIN}`;
+}
+
+/** Each daily file's days, in the order the reports list them. */
+export function estimateRows({ requests }: SyncEstimate) {
+  return DAILY_SOURCES.flatMap(([key, label]) => {
+    const days = requests.sources.find((source) => source.source_id === key);
+    return days ? [{ ...days, label }] : [];
+  });
+}
+
+export function rangeBounds(estimate: SyncEstimate): string {
+  const today = `${formatDate(estimate.today)}, today`;
+  return estimate.history_first_day
+    ? `From ${formatDate(estimate.history_first_day)}, the first day held, to ${today}`
+    : `To ${today}`;
+}
+
+/** Why the flows refused a request, as a sentence carrying the facts they stored. */
+export function refusalSentence(refusal: Record<string, unknown>): string {
+  const fact = (key: string): string | null =>
+    typeof refusal[key] === "string" ? refusal[key] : null;
+  const [first, last, started] = ["first_day", "last_day", "started_at"].map(
+    fact,
+  );
+  switch (refusal.reason) {
+    case "flow_running":
+      return (
+        (fact("flow") === "bootstrap"
+          ? "The history load is running"
+          : "Another sync is running") +
+        (first && last ? `: ${formatDayRange(first, last)}` : "") +
+        (started ? `, started ${formatShortDateTime(started)}.` : ".")
+      );
+    case "migration_behind":
+      return (
+        (fact("found")
+          ? `The database is at migration ${fact("found")}`
+          : "The database has no migration applied") +
+        `; this version expects ${fact("expected")}. An administrator runs the migrations first.`
+      );
+    case "dbt_building":
+      return `The models are still being built in ${fact("target")}. A sync starts once that build ends.`;
+    default:
+      return "The flows refused the request.";
+  }
+}
+
+/** Who asked and when, and what follows: the start within 30 seconds, or the start itself. */
+export function requestLine(request: FlowRequest): string {
+  const by = request.requested_by ? ` by ${request.requested_by}` : "";
+  const asked = `Requested ${formatDateTime(request.requested_at)}${by}.`;
+  if (request.status === "requested") {
+    return `${asked} Starting within about 30 seconds.`;
+  }
+  if (request.started_at === null) return asked;
+  const days = formatDayRange(request.first_day, request.last_day);
+  return `${days}. Started ${formatDateTime(request.started_at)}, requested${by}.`;
+}
+
+/** What a member reads in place of the range: the day the pages show, and any sync running. */
+export function memberLine(status: DataStatus): string {
+  const running = status.running;
+  return `${headline(status)}. ${
+    running
+      ? `A sync is running for ${formatDayRange(running.first_day, running.last_day)}.`
+      : "No sync running."
+  }`;
+}
