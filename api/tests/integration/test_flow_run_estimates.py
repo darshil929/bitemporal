@@ -95,6 +95,7 @@ async def test_a_sync_asks_for_each_day_not_held_and_again_for_the_two_latest_he
     held = {source["source_id"]: source for source in requests["sources"]}
     assert held["nse_bhavcopy_equity"] | {"source_id": None} == {
         "source_id": None,
+        "first_day": "2026-11-04",
         "days": 7,
         "held": 5,
         "missing": 2,
@@ -188,6 +189,15 @@ async def test_a_bootstrap_takes_the_two_latest_years_then_the_rest_unmeasured(
     assert recent["nse_bhavcopy_equity"] == 730
     assert older["bse_delivery"] == older["bse_bhavcopy_equity"] == 2891
     assert body["windows"][0]["duration"] == {"seconds": 1460, "minutes": 25}
+    assert [window["days"] for window in body["windows"]] == [730, 4891]
+    assert {
+        source["source_id"]: source["first_day"] for source in body["windows"][1]["sources"]
+    } == {
+        "bse_bhavcopy_equity": "2016-12-12",
+        "bse_delivery": "2016-12-12",
+        "nse_bhavcopy_equity": "2011-06-22",
+        "nse_delivery": "2011-06-22",
+    }
     assert body["fixed"] is None
 
 

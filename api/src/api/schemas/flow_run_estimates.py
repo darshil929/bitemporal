@@ -15,12 +15,13 @@ class DurationResponse(BaseModel):
 
 
 class SourceDaysResponse(BaseModel):
-    """A daily file's days in a range: those held, those not held, those asked again, and their
-    sum."""
+    """A daily file's days in a range from the first it covers: those held, those not held, those
+    asked again, and their sum."""
 
     model_config = ConfigDict(from_attributes=True)
 
     source_id: str
+    first_day: date
     days: int
     held: int
     missing: int
@@ -29,12 +30,13 @@ class SourceDaysResponse(BaseModel):
 
 
 class RequestsResponse(BaseModel):
-    """The requests a run over a range makes, one every two seconds per source."""
+    """The requests a run over a range of days makes, one every two seconds per source."""
 
     model_config = ConfigDict(from_attributes=True)
 
     first_day: date
     last_day: date
+    days: int
     sources: list[SourceDaysResponse]
     duration: DurationResponse
 

@@ -215,9 +215,11 @@ async def test_a_bootstrap_s_older_years_read_by_year_once_its_recent_years_ran(
 ) -> None:
     request = progress.request(flow="bootstrap")
     progress.run("recent", {}, "succeeded", request)
-    progress.execute(
-        ATTEMPT, ("nse_delivery", "2012-03-01", "succeeded", "2026-11-10 17:00+00", 1200, None)
-    )
+    for attempt in (
+        ("nse_delivery", "2012-03-01", "succeeded", "2026-11-10 17:00+00", 1200, None),
+        ("nse_delivery", "2012-03-02", "failed", "2026-11-10 17:00+00", None, "no file"),
+    ):
+        progress.execute(ATTEMPT, attempt)
 
     fetches = (await progress.read(request, admin_headers)).json()["fetches"]
 
@@ -226,4 +228,9 @@ async def test_a_bootstrap_s_older_years_read_by_year_once_its_recent_years_ran(
         "2024-11-10",
         None,
     )
-    assert fetches["years"][1] == {"year": 2012, "days": 366, "answered": {"nse_delivery": 1}}
+    assert fetches["years"][1] == {
+        "year": 2012,
+        "days": 366,
+        "answered": {"nse_delivery": 2},
+        "failed": {"nse_delivery": 1},
+    }

@@ -33,6 +33,7 @@ class YearAnswers:
     year: int
     days: int
     answered: dict[str, int]
+    failed: dict[str, int]
 
 
 @dataclass(frozen=True)
@@ -66,10 +67,13 @@ def by_year(
     for year in range(first.year, last.year + 1):
         start, end = max(first, date(year, 1, 1)), min(last, date(year, 12, 31))
         answered: dict[str, int] = defaultdict(int)
-        for source, day in answers:
+        failed: dict[str, int] = defaultdict(int)
+        for (source, day), outcome in answers.items():
             if start <= day <= end:
                 answered[source] += 1
-        years.append(YearAnswers(year, (end - start).days + 1, dict(answered)))
+                if outcome == "failed":
+                    failed[source] += 1
+        years.append(YearAnswers(year, (end - start).days + 1, dict(answered), dict(failed)))
     return tuple(years)
 
 

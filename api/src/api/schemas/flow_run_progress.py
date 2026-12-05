@@ -31,13 +31,15 @@ class DayAnswersResponse(BaseModel):
 
 
 class YearAnswersResponse(BaseModel):
-    """The days of a year in the window, and how many each daily file answered."""
+    """The days of a year in the window, how many each daily file answered, and how many of those
+    answers failed."""
 
     model_config = ConfigDict(from_attributes=True)
 
     year: int
     days: int
     answered: dict[str, int]
+    failed: dict[str, int]
 
 
 class FailedFetchResponse(BaseModel):

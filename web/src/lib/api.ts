@@ -1804,9 +1804,11 @@ export interface components {
         };
         /**
          * RequestsResponse
-         * @description The requests a run over a range makes, one every two seconds per source.
+         * @description The requests a run over a range of days makes, one every two seconds per source.
          */
         RequestsResponse: {
+            /** Days */
+            days: number;
             duration: components["schemas"]["DurationResponse"];
             /**
              * First Day
@@ -2091,14 +2093,19 @@ export interface components {
         };
         /**
          * SourceDaysResponse
-         * @description A daily file's days in a range: those held, those not held, those asked again, and their
-         *     sum.
+         * @description A daily file's days in a range from the first it covers: those held, those not held, those
+         *     asked again, and their sum.
          */
         SourceDaysResponse: {
             /** Asked Again */
             asked_again: number;
             /** Days */
             days: number;
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
             /** Held */
             held: number;
             /** Missing */
@@ -2409,7 +2416,8 @@ export interface components {
         };
         /**
          * YearAnswersResponse
-         * @description The days of a year in the window, and how many each daily file answered.
+         * @description The days of a year in the window, how many each daily file answered, and how many of those
+         *     answers failed.
          */
         YearAnswersResponse: {
             /** Answered */
@@ -2418,6 +2426,10 @@ export interface components {
             };
             /** Days */
             days: number;
+            /** Failed */
+            failed: {
+                [key: string]: number;
+            };
             /** Year */
             year: number;
         };
