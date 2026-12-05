@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { LastSyncCard } from "@/app/(app)/data/LastSyncCard";
+import { LastSyncCard } from "@/components/status/RunReport";
 import DataStatusPage from "@/app/(app)/data/page";
 import { formatSpan } from "@/lib/format";
 import type { RecordedRun } from "@/lib/run-history";
