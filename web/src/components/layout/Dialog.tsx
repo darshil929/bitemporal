@@ -18,6 +18,7 @@ const WIDTHS = {
   narrow: "max-w-[460px]",
   medium: "max-w-[480px]",
   wide: "max-w-[560px]",
+  large: "max-w-[680px]",
 } as const;
 
 export type DialogWidth = keyof typeof WIDTHS;

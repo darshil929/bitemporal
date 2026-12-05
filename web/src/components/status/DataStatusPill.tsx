@@ -26,11 +26,15 @@ import {
 const READ_EVERY_MS = 60_000;
 const READ_WHILE_UPDATING_MS = 10_000;
 
+export const readStatusEvery = (query: {
+  state: { data?: DataStatus };
+}): number =>
+  query.state.data?.running ? READ_WHILE_UPDATING_MS : READ_EVERY_MS;
+
 // How current the figures are, in a word and the day the pages show, with the facts behind it.
 export function DataStatusPill({ isAdmin }: Readonly<{ isAdmin: boolean }>) {
   const { data } = apiQueries.useQuery("get", "/data/status", undefined, {
-    refetchInterval: (query) =>
-      query.state.data?.running ? READ_WHILE_UPDATING_MS : READ_EVERY_MS,
+    refetchInterval: readStatusEvery,
   });
   const neverAsked = apiQueries.useQuery("get", "/data/runs", undefined, {
     enabled: isAdmin && (data?.days_never_asked ?? 0) > 0,
