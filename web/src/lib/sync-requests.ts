@@ -7,7 +7,6 @@ import {
   formatDayRange,
   formatShortDateTime,
 } from "@/lib/format";
-import { DAILY_SOURCES } from "@/lib/run-history";
 
 type Running = components["schemas"]["RunningSyncResponse"];
 type Stage = NonNullable<Running["current_stage"]>;
@@ -15,6 +14,15 @@ type Duration = components["schemas"]["DurationResponse"];
 export type SyncEstimate = components["schemas"]["SyncEstimateResponse"];
 export type FlowRequest = components["schemas"]["FlowRequestResponse"];
 export type RunProgress = components["schemas"]["ProgressResponse"];
+
+// The daily files by the source ids the estimates and run progress name them by; a run's report
+// names them by the assets that read them.
+export const DAILY_FILES: readonly [string, string][] = [
+  ["bse_bhavcopy_equity", "BSE prices"],
+  ["nse_bhavcopy_equity", "NSE prices"],
+  ["bse_delivery", "BSE delivery"],
+  ["nse_delivery", "NSE delivery"],
+];
 
 export const ADMIN_ONLY = "Only an admin starts a sync";
 export const INDIA_TIME = "Times in India time";
@@ -111,7 +119,7 @@ export function estimateBasis({ fixed }: SyncEstimate): string {
 
 /** Each daily file's days, in the order the reports list them. */
 export function estimateRows({ requests }: SyncEstimate) {
-  return DAILY_SOURCES.flatMap(([key, label]) => {
+  return DAILY_FILES.flatMap(([key, label]) => {
     const days = requests.sources.find((source) => source.source_id === key);
     return days ? [{ ...days, label }] : [];
   });

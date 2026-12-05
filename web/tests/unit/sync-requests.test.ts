@@ -35,9 +35,9 @@ const ESTIMATE: SyncEstimate = {
     duration: { minutes: 1, seconds: 16 },
     sources: [
       "nse_delivery",
-      "bse_bhavcopy",
+      "bse_bhavcopy_equity",
       "bse_delivery",
-      "nse_bhavcopy",
+      "nse_bhavcopy_equity",
     ].map(days),
   },
   fixed: {
