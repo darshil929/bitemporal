@@ -111,8 +111,10 @@ down:
 pgadmin:
 	docker compose --profile pgadmin up -d pgadmin --wait
 
+# A database no flow has written also gains the source registry and the marts first-run setup reads.
 migrate:
 	uv run alembic -c pipelines/alembic.ini upgrade head
+	uv run python -m pipelines.first_run_preparation
 
 seed:
 	uv run python scripts/load_fixture_seed.py
