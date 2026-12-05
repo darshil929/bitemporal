@@ -58,6 +58,7 @@ afterEach(cleanup);
 const minutes = (count: number) => ({ minutes: count, seconds: count * 60 });
 const days = (source_id: string, held: number) => ({
   source_id,
+  first_day: "2026-10-05",
   days: 7,
   held,
   missing: 7 - held,
@@ -71,6 +72,7 @@ function estimateOf(first_day: string, held: number): SyncEstimate {
     requests: {
       first_day,
       last_day: "2026-10-11",
+      days: 7,
       duration: { minutes: 1, seconds: 16 },
       sources: [
         "bse_bhavcopy_equity",

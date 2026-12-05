@@ -46,7 +46,7 @@ FETCH_STEPS = frozenset(
 
 FIRST_DAY = text("select min(first_day) from mart_sources where source_id = any(:prices)")
 SOURCE_DAYS = text(
-    "select pair.source_id, count(day) as days,"
+    "select pair.source_id, count(day) as days, min(day)::date as first_day,"
     " count(day) filter (where held.outcome = 'succeeded') as held"
     " from unnest(cast(:sources as text[]), cast(:venues as text[])) as pair(source_id, venue_id)"
     " join mart_sources as own on own.source_id = pair.source_id"
@@ -92,6 +92,7 @@ class Duration:
 @dataclass(frozen=True)
 class SourceDays:
     source_id: str
+    first_day: date
     days: int
     held: int
     missing: int
@@ -105,6 +106,11 @@ class Requests:
     last_day: date
     sources: tuple[SourceDays, ...]
     duration: Duration
+
+    @property
+    def days(self) -> int:
+        """The calendar days of the range."""
+        return (self.last_day - self.first_day).days + 1
 
 
 @dataclass(frozen=True)
@@ -162,6 +168,7 @@ async def requests_over(
     sources = tuple(
         SourceDays(
             row.source_id,
+            row.first_day,
             row.days,
             row.held,
             row.days - row.held,

@@ -20,6 +20,7 @@ type Running = NonNullable<DataStatus["running"]>;
 const minutes = (count: number) => ({ minutes: count, seconds: count * 60 });
 const days = (source_id: string) => ({
   source_id,
+  first_day: "2026-10-05",
   days: 7,
   held: 5,
   missing: 2,
@@ -32,6 +33,7 @@ const ESTIMATE: SyncEstimate = {
   requests: {
     first_day: "2026-10-05",
     last_day: "2026-10-11",
+    days: 7,
     duration: { minutes: 1, seconds: 16 },
     sources: [
       "nse_delivery",

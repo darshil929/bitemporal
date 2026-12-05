@@ -2763,8 +2763,12 @@
         "type": "object"
       },
       "RequestsResponse": {
-        "description": "The requests a run over a range makes, one every two seconds per source.",
+        "description": "The requests a run over a range of days makes, one every two seconds per source.",
         "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
           "duration": {
             "$ref": "#/components/schemas/DurationResponse"
           },
@@ -2789,6 +2793,7 @@
         "required": [
           "first_day",
           "last_day",
+          "days",
           "sources",
           "duration"
         ],
@@ -3545,7 +3550,7 @@
         "type": "object"
       },
       "SourceDaysResponse": {
-        "description": "A daily file's days in a range: those held, those not held, those asked again, and their\nsum.",
+        "description": "A daily file's days in a range from the first it covers: those held, those not held, those\nasked again, and their sum.",
         "properties": {
           "asked_again": {
             "title": "Asked Again",
@@ -3554,6 +3559,11 @@
           "days": {
             "title": "Days",
             "type": "integer"
+          },
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
           },
           "held": {
             "title": "Held",
@@ -3574,6 +3584,7 @@
         },
         "required": [
           "source_id",
+          "first_day",
           "days",
           "held",
           "missing",
@@ -4412,7 +4423,7 @@
         "type": "object"
       },
       "YearAnswersResponse": {
-        "description": "The days of a year in the window, and how many each daily file answered.",
+        "description": "The days of a year in the window, how many each daily file answered, and how many of those\nanswers failed.",
         "properties": {
           "answered": {
             "additionalProperties": {
@@ -4425,6 +4436,13 @@
             "title": "Days",
             "type": "integer"
           },
+          "failed": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Failed",
+            "type": "object"
+          },
           "year": {
             "title": "Year",
             "type": "integer"
@@ -4433,7 +4451,8 @@
         "required": [
           "year",
           "days",
-          "answered"
+          "answered",
+          "failed"
         ],
         "title": "YearAnswersResponse",
         "type": "object"
