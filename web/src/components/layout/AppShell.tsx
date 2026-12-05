@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, Suspense } from "react";
 
 import { InstrumentSearch } from "@/components/controls/InstrumentSearch";
 import { AccountMenu } from "@/components/layout/AccountMenu";
@@ -21,7 +21,9 @@ export function AppShell({
         <div className="ml-auto flex items-center gap-2.5">
           <InstrumentSearch shortcutKey="/" className="w-70" />
           <DataStatusPill isAdmin={person.role === "admin"} />
-          <SyncButton isAdmin={person.role === "admin"} />
+          <Suspense>
+            <SyncButton isAdmin={person.role === "admin"} />
+          </Suspense>
           <AccountMenu person={person} />
         </div>
       </header>
