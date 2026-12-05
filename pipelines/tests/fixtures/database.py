@@ -7,7 +7,7 @@ to head before it and back to base after.
 
 import os
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -22,6 +22,7 @@ from fixtures.loader import load_seed
 from pipelines.assets.features.daily import daily_features
 from pipelines.assets.features.publication import daily_feature_publication
 from pipelines.assets.ingestion.registry import source_registry
+from pipelines.first_run_preparation import prepare
 from pipelines.resources import Database
 
 # Matches the image the local stack runs, so tests exercise the same extensions.
@@ -32,6 +33,18 @@ SEED_SCHEMA = "fixture"
 
 # The seed dataset occupies the fixture schema in the same container.
 MIGRATION_SCHEMA = "dev"
+
+# The views first-run preparation builds over the migrated tables, beside the mart_source_days table.
+FIRST_RUN_VIEWS = (
+    "mart_sources",
+    "mart_trading_days",
+    "mart_fetch_attempts",
+    "stg_source_registry",
+    "stg_source_schema_versions",
+    "stg_source_days",
+    "stg_trading_day",
+    "stg_fetch_attempts",
+)
 
 
 class PointedDatabase(Database):
@@ -102,3 +115,16 @@ def migrated(postgres_dsn: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Con
     command.upgrade(config, "head")
     yield config
     command.downgrade(config, "base")
+
+
+@pytest.fixture
+def first_run_prepared(migrated: Config, postgres_dsn: str) -> Iterator[Sequence[str]]:
+    """The migrated schema prepared for first-run setup. What it built is dropped before the
+    migrations go back to base, since a table under a view cannot be dropped alone."""
+    yield prepare(
+        PointedDatabase(dsn=postgres_dsn), MIGRATION_SCHEMA, dbt_environment(postgres_dsn)
+    )
+    options = f"-csearch_path={MIGRATION_SCHEMA},public"
+    with psycopg.connect(postgres_dsn, options=options, autocommit=True) as connection:
+        connection.execute("drop table if exists mart_source_days")
+        connection.execute(f"drop view if exists {', '.join(FIRST_RUN_VIEWS)} cascade")
