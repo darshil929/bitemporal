@@ -345,17 +345,18 @@ const PROGRESS = {
   },
 };
 
+const STARTED: FlowRequest = {
+  ...REQUEST,
+  id: 7,
+  first_day: "2026-10-04",
+  last_day: "2026-10-10",
+  status: "started",
+  started_at: "2026-10-10T15:29:00+00:00",
+};
+
 test("while a sync runs the button names its stage and time left, and opens the run", async () => {
-  const started: FlowRequest = {
-    ...REQUEST,
-    id: 7,
-    first_day: "2026-10-04",
-    last_day: "2026-10-10",
-    status: "started",
-    started_at: "2026-10-10T15:29:00+00:00",
-  };
   answering(RUNNING, {
-    "GET /data/requests/7": [200, started],
+    "GET /data/requests/7": [200, STARTED],
     "GET /data/requests/7/progress": [200, PROGRESS],
   });
   showButton(true);
@@ -433,4 +434,90 @@ test("an admin opening the dialog by its address reads the estimate", async () =
 
   const dialog = await screen.findByRole("dialog", { name: "Sync" });
   expect(await within(dialog).findByText("About 33 minutes.")).toBeTruthy();
+});
+
+test("Cancel sync asks first, then the run stops after the step under way", async () => {
+  answering(RUNNING, {
+    "GET /data/requests/7": [200, STARTED],
+    "GET /data/requests/7/progress": [200, PROGRESS],
+    "POST /data/requests/7/cancel": [202, { ...STARTED, is_cancelling: true }],
+  });
+  showButton(true);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Syncing, models, about 14 min left",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: "Sync" });
+  fireEvent.click(
+    await within(dialog).findByRole("button", { name: "Cancel sync" }),
+  );
+
+  const confirm = await screen.findByRole("dialog", {
+    name: "Cancel the sync",
+  });
+  expect(
+    within(confirm)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual([
+    "Days already stored stay stored",
+    "The pages keep showing 9 Oct 2026",
+    "The models and features of this run are not built",
+  ]);
+  fireEvent.click(within(confirm).getByRole("button", { name: "Cancel sync" }));
+
+  expect(
+    await within(dialog).findByText(
+      "Stops after the step under way: models and their tests.",
+    ),
+  ).toBeTruthy();
+  expect(within(dialog).getByText("Cancelling")).toBeTruthy();
+  expect(
+    within(dialog).queryByRole("button", { name: "Cancel sync" }),
+  ).toBeNull();
+});
+
+test("a cancelled run keeps its stored days and marks where it stopped", async () => {
+  const cancelled: FlowRequest = {
+    ...REQUEST,
+    status: "cancelled",
+    is_cancelling: true,
+    started_at: "2026-10-11T18:11:30+00:00",
+    finished_at: "2026-10-11T18:16:00+00:00",
+  };
+  const stopped = {
+    ...PROGRESS,
+    status: "cancelled",
+    time_left: null,
+    stages: PROGRESS.stages.map((row) =>
+      row.state === "running" ? { ...row, state: "pending" } : row,
+    ),
+  };
+  const dialog = await startFrom({
+    "POST /data/sync": [
+      409,
+      { detail: { reason: "request_pending", request_id: 9 } },
+    ],
+    "GET /data/requests/9": [200, cancelled],
+    "GET /data/requests/9/progress": [200, stopped],
+  });
+
+  expect(
+    await within(dialog).findByText(
+      "Days already stored stay stored. The pages keep showing 9 Oct 2026.",
+    ),
+  ).toBeTruthy();
+  expect(
+    (await within(dialog).findAllByRole("listitem"))
+      .slice(5)
+      .map((item) => [item.getAttribute("data-state"), item.textContent]),
+  ).toEqual([
+    [
+      "skipped",
+      "Models and their testsStopped at 23:46; nothing it wrote was publishedCancelled",
+    ],
+    ["skipped", "Features and their checksNot run"],
+    ["skipped", "ChecksNot run"],
+  ]);
 });

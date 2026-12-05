@@ -11,6 +11,7 @@ import { DayRangeInput } from "@/components/controls/DayRangeInput";
 import { Banner } from "@/components/layout/Banner";
 import { Dialog, DialogActions } from "@/components/layout/Dialog";
 import { Skeleton } from "@/components/layout/Skeleton";
+import { SyncCancel } from "@/components/layout/SyncCancel";
 import { SyncProgress } from "@/components/layout/SyncProgress";
 import { STATE_GLYPHS } from "@/components/status/data-state-glyphs";
 import { ProgressList } from "@/components/status/ProgressList";
@@ -128,11 +129,18 @@ function StatusLine({
 }
 
 // A request as it stands: who asked and when, why the flows refused it, or the stages it waits on.
-function RequestBody({ request }: Readonly<{ request?: FlowRequest }>) {
+function RequestBody({
+  request,
+  context,
+}: Readonly<{
+  request?: FlowRequest;
+  context: Parameters<typeof requestLine>[1];
+}>) {
   if (!request) return <Skeleton className="h-24 w-full" />;
-  const [word, icon] = request.is_cancelling
-    ? ["Cancelling", Clock]
-    : REQUEST_PILLS[request.status];
+  const [word, icon] =
+    request.is_cancelling && UNDER_WAY.has(request.status)
+      ? ["Cancelling", Clock]
+      : REQUEST_PILLS[request.status];
   const isRefused = request.status === "refused";
   return (
     <>
@@ -143,7 +151,7 @@ function RequestBody({ request }: Readonly<{ request?: FlowRequest }>) {
           </StatusPill>
         }
       >
-        {requestLine(request)}
+        {requestLine(request, context)}
       </StatusLine>
       {isRefused && request.refusal ? (
         <>
@@ -156,8 +164,8 @@ function RequestBody({ request }: Readonly<{ request?: FlowRequest }>) {
       {request.status === "requested" ? (
         <ProgressList rows={PENDING_STAGES} />
       ) : null}
-      {request.status === "started" ? (
-        <SyncProgress requestId={request.id} />
+      {request.status === "started" || request.status === "cancelled" ? (
+        <SyncProgress request={request} />
       ) : null}
     </>
   );
@@ -279,6 +287,11 @@ export function SyncDialog({
   }
 
   const shownRequest = request.data;
+  const publishedDay = status?.published_day ?? null;
+  const runningStage =
+    status?.running?.request_id === requestId
+      ? status.running.current_stage
+      : null;
   const subtitle = isEstimate
     ? SUBTITLE
     : shownRequest &&
@@ -314,9 +327,19 @@ export function SyncDialog({
                 </Button>
               </>
             ) : (
-              <Button kind="primary" onClick={close}>
-                Close
-              </Button>
+              <>
+                {shownRequest &&
+                UNDER_WAY.has(shownRequest.status) &&
+                !shownRequest.is_cancelling ? (
+                  <SyncCancel
+                    request={shownRequest}
+                    publishedDay={publishedDay}
+                  />
+                ) : null}
+                <Button kind="primary" onClick={close}>
+                  Close
+                </Button>
+              </>
             )
           }
         />
@@ -325,7 +348,10 @@ export function SyncDialog({
       {!isAdmin ? (
         <MemberBody status={status} />
       ) : requestId !== null ? (
-        <RequestBody request={shownRequest} />
+        <RequestBody
+          request={shownRequest}
+          context={{ stage: runningStage, publishedDay }}
+        />
       ) : data && shown ? (
         <>
           <fieldset className="flex flex-col gap-1.5">

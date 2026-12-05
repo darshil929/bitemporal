@@ -9,7 +9,12 @@ import type { components } from "@/lib/api";
 import { apiQueries } from "@/lib/api-client";
 import { formatCount, formatWeekday } from "@/lib/format";
 import { DAILY_SOURCES, type DailySourceKey } from "@/lib/run-history";
-import { type RunProgress, stageRows } from "@/lib/sync-requests";
+import {
+  cancelledRows,
+  type FlowRequest,
+  type RunProgress,
+  stageRows,
+} from "@/lib/sync-requests";
 
 type DayAnswers = components["schemas"]["DayAnswersResponse"];
 
@@ -49,11 +54,11 @@ const DAY_COLUMNS: readonly DataTableColumn<DayAnswers>[] = [
 
 // A run's stages as they stand, with the time left on the one running, and each day's rows stored
 // per daily file.
-export function SyncProgress({ requestId }: Readonly<{ requestId: number }>) {
+export function SyncProgress({ request }: Readonly<{ request: FlowRequest }>) {
   const { data } = apiQueries.useQuery(
     "get",
     "/data/requests/{request_id}/progress",
-    { params: { path: { request_id: requestId } } },
+    { params: { path: { request_id: request.id } } },
     {
       refetchInterval: (query) =>
         query.state.data && !UNDER_WAY.has(query.state.data.status)
@@ -65,7 +70,13 @@ export function SyncProgress({ requestId }: Readonly<{ requestId: number }>) {
   const days = data.fetches?.days;
   return (
     <>
-      <ProgressList rows={stageRows(data)} />
+      <ProgressList
+        rows={
+          request.status === "cancelled"
+            ? cancelledRows(data, request.finished_at)
+            : stageRows(data)
+        }
+      />
       {days ? (
         <div className="flex flex-col gap-1.5">
           <DataTable
