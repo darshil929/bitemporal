@@ -232,6 +232,13 @@ export function formatTimeRange(startIso: string, endIso: string): string {
 const MINUTES_IN_HOUR = 60;
 const SECONDS_IN_MINUTE = 60;
 
+/** A length of time in whole minutes, in hours and minutes from an hour: `25 min`, `1 h 41 min`. */
+export function formatHoursMinutes(minutes: number): string {
+  return minutes < MINUTES_IN_HOUR
+    ? `${minutes} min`
+    : `${Math.floor(minutes / MINUTES_IN_HOUR)} h ${minutes % MINUTES_IN_HOUR} min`;
+}
+
 /** How long a run or a step took: `under 1 s`, `45 s`, `22 min 18 s`. */
 export function formatSpan(seconds: number): string {
   if (seconds < 1) {
