@@ -13,13 +13,23 @@ import { Dialog, DialogActions } from "@/components/layout/Dialog";
 import { Skeleton } from "@/components/layout/Skeleton";
 import { SyncCancel } from "@/components/layout/SyncCancel";
 import { SyncProgress } from "@/components/layout/SyncProgress";
-import { STATE_GLYPHS } from "@/components/status/data-state-glyphs";
+import {
+  OUTCOME_GLYPHS,
+  STATE_GLYPHS,
+} from "@/components/status/data-state-glyphs";
 import { ProgressList } from "@/components/status/ProgressList";
+import { RunReport } from "@/components/status/RunReport";
 import { StatusPill } from "@/components/status/StatusPill";
 import { type DataTableColumn, DataTable } from "@/components/tables/DataTable";
 import { apiClient, apiQueries } from "@/lib/api-client";
 import { type DataStatus, isFlagged, STATE_WORDS } from "@/lib/data-status";
-import { formatCount, formatDayRange } from "@/lib/format";
+import {
+  formatCount,
+  formatDayRange,
+  formatSpan,
+  formatTimeRange,
+} from "@/lib/format";
+import { OUTCOME_WORDS } from "@/lib/run-history";
 import {
   ADMIN_ONLY,
   estimateBasis,
@@ -142,17 +152,23 @@ function RequestBody({
       ? ["Cancelling", Clock]
       : REQUEST_PILLS[request.status];
   const isRefused = request.status === "refused";
+  const line = (
+    <StatusLine
+      pill={
+        <StatusPill tone={isRefused ? "flag" : "neutral"} icon={icon}>
+          {word}
+        </StatusPill>
+      }
+    >
+      {requestLine(request, context)}
+    </StatusLine>
+  );
+  if (request.status === "finished") {
+    return <RunResult request={request} fallback={line} />;
+  }
   return (
     <>
-      <StatusLine
-        pill={
-          <StatusPill tone={isRefused ? "flag" : "neutral"} icon={icon}>
-            {word}
-          </StatusPill>
-        }
-      >
-        {requestLine(request, context)}
-      </StatusLine>
+      {line}
       {isRefused && request.refusal ? (
         <>
           <Banner>{refusalSentence(request.refusal)}</Banner>
@@ -167,6 +183,37 @@ function RequestBody({
       {request.status === "started" || request.status === "cancelled" ? (
         <SyncProgress request={request} />
       ) : null}
+    </>
+  );
+}
+
+// A finished request's run as recorded: its outcome and times, then its report.
+function RunResult({
+  request,
+  fallback,
+}: Readonly<{ request: FlowRequest; fallback: ReactNode }>) {
+  const runId = request.runs.at(-1)?.run_id;
+  const history = apiQueries.useQuery("get", "/data/runs", undefined, {
+    staleTime: 0,
+  });
+  if (!history.data) return <Skeleton className="h-48 w-full" />;
+  const run = history.data.runs.find((recorded) => recorded.run_id === runId);
+  if (!run) return fallback;
+  return (
+    <>
+      <StatusLine
+        pill={
+          <StatusPill
+            tone={run.outcome === "failed" ? "flag" : "neutral"}
+            icon={OUTCOME_GLYPHS[run.outcome]}
+          >
+            {OUTCOME_WORDS[run.outcome]}
+          </StatusPill>
+        }
+      >
+        {`${formatTimeRange(run.started_at, run.ended_at)}, ${formatSpan(run.duration_seconds)}.`}
+      </StatusLine>
+      <RunReport run={run} runName="this sync" />
     </>
   );
 }

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { OUTCOME_GLYPHS } from "@/components/status/data-state-glyphs";
 import { NoteChip } from "@/components/status/NoteChip";
 import { StatusPill } from "@/components/status/StatusPill";
 import { type DataTableColumn, DataTable } from "@/components/tables/DataTable";
@@ -16,8 +17,6 @@ import {
   runSummary,
   sourceLabel,
 } from "@/lib/run-history";
-
-import { OUTCOME_GLYPHS } from "./RunsCard";
 
 type DailyRow = ReturnType<typeof dailyCountRows>[number];
 type OtherRow = ReturnType<typeof otherSourceRows>[number];
@@ -88,38 +87,19 @@ function CheckLine(
   );
 }
 
-// The newest recorded run's report: daily-file counts, corporate action and list reads, failures,
-// and check outcomes.
-export function LastSyncCard({ run }: Readonly<{ run: RecordedRun | null }>) {
-  if (run === null) {
-    return (
-      <section className={CARD_CLASS}>
-        <h2 className="text-heading text-text">{runHeading(null)}</h2>
-        <p className="text-cell leading-normal text-text-muted">
-          No sync recorded
-        </p>
-      </section>
-    );
-  }
+// A recorded run's report: daily-file counts, corporate action and list reads, failures, and check
+// outcomes.
+export function RunReport({
+  run,
+  runName = "the latest run",
+}: Readonly<{ run: RecordedRun; runName?: string }>) {
   const otherRows = otherSourceRows(run);
   const failureSummary = run.outcome === "failed" ? runDetail(run) : "";
   return (
-    <section className={CARD_CLASS}>
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-heading text-text">{runHeading(run)}</h2>
-        <StatusPill
-          tone={run.outcome === "failed" ? "flag" : "neutral"}
-          icon={OUTCOME_GLYPHS[run.outcome]}
-        >
-          {OUTCOME_WORDS[run.outcome]}
-        </StatusPill>
-      </div>
-      <p className="text-cell leading-normal text-text-muted tabular-nums">
-        {runSummary(run)}
-      </p>
+    <>
       <div className="flex flex-col gap-3">
         <DataTable
-          caption="Daily file counts from the latest run"
+          caption={`Daily file counts from ${runName}`}
           columns={DAILY_COLUMNS}
           rows={dailyCountRows(run)}
           rowKey={(r) => r.key}
@@ -127,7 +107,7 @@ export function LastSyncCard({ run }: Readonly<{ run: RecordedRun | null }>) {
         />
         {otherRows.length > 0 ? (
           <DataTable
-            caption="Corporate action and list reads from the latest run"
+            caption={`Corporate action and list reads from ${runName}`}
             columns={OTHER_COLUMNS}
             rows={otherRows}
             rowKey={(r) => r.key}
@@ -166,6 +146,37 @@ export function LastSyncCard({ run }: Readonly<{ run: RecordedRun | null }>) {
           <CheckLine key={`f:${c.name}`} failed {...c} />
         ))}
       </div>
+    </>
+  );
+}
+
+// The newest recorded run's report, headed by its flow and outcome.
+export function LastSyncCard({ run }: Readonly<{ run: RecordedRun | null }>) {
+  if (run === null) {
+    return (
+      <section className={CARD_CLASS}>
+        <h2 className="text-heading text-text">{runHeading(null)}</h2>
+        <p className="text-cell leading-normal text-text-muted">
+          No sync recorded
+        </p>
+      </section>
+    );
+  }
+  return (
+    <section className={CARD_CLASS}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-heading text-text">{runHeading(run)}</h2>
+        <StatusPill
+          tone={run.outcome === "failed" ? "flag" : "neutral"}
+          icon={OUTCOME_GLYPHS[run.outcome]}
+        >
+          {OUTCOME_WORDS[run.outcome]}
+        </StatusPill>
+      </div>
+      <p className="text-cell leading-normal text-text-muted tabular-nums">
+        {runSummary(run)}
+      </p>
+      <RunReport run={run} />
     </section>
   );
 }

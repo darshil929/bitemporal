@@ -1,5 +1,4 @@
-import { Check, TriangleAlert, X } from "lucide-react";
-
+import { OUTCOME_GLYPHS } from "@/components/status/data-state-glyphs";
 import { StatusPill } from "@/components/status/StatusPill";
 import { Card } from "@/components/tables/Card";
 import { type DataTableColumn, DataTable } from "@/components/tables/DataTable";
@@ -12,12 +11,6 @@ import {
   runDetail,
   startedBy,
 } from "@/lib/run-history";
-
-export const OUTCOME_GLYPHS = {
-  succeeded: Check,
-  failed: TriangleAlert,
-  cancelled: X,
-} as const;
 
 const COLUMNS: readonly DataTableColumn<RecordedRun>[] = [
   {

@@ -1,12 +1,12 @@
 import { notFound } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/PageHeader";
+import { LastSyncCard } from "@/components/status/RunReport";
 import { formatDateTime } from "@/lib/format";
 import { requireSession } from "@/lib/page-access";
 import { serverApiClient } from "@/lib/server-api-client";
 
 import { FiguresCard } from "./FiguresCard";
-import { LastSyncCard } from "./LastSyncCard";
 import { RunsCard } from "./RunsCard";
 
 // The data status in full for admins: the day the pages show and what stands behind it, the newest

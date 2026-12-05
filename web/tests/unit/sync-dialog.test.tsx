@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { QueryProvider } from "@/components/layout/QueryProvider";
 import { SyncButton } from "@/components/layout/SyncButton";
 import type { DataStatus } from "@/lib/data-status";
+import type { RecordedRun } from "@/lib/run-history";
 import type { FlowRequest, SyncEstimate } from "@/lib/sync-requests";
 
 // The client takes fetch and Request when created, so both are replaced before it loads.
@@ -520,4 +521,75 @@ test("a cancelled run keeps its stored days and marks where it stopped", async (
     ["skipped", "Features and their checksNot run"],
     ["skipped", "ChecksNot run"],
   ]);
+});
+
+test("a finished sync shows its run's report as recorded", async () => {
+  const daily = { published: 5, unpublished: 2, failed: 0, rechecked: 2 };
+  const run: RecordedRun = {
+    run_id: "run-9",
+    flow: "sync",
+    first_day: "2026-10-05",
+    last_day: "2026-10-11",
+    started_at: "2026-10-11T18:11:30+00:00",
+    ended_at: "2026-10-11T18:29:32+00:00",
+    duration_seconds: 1082,
+    outcome: "succeeded",
+    counts: {
+      bse_bhavcopy: daily,
+      nse_bhavcopy: daily,
+      bse_delivery: daily,
+      nse_delivery: daily,
+    },
+    checks_passed: 131,
+    failures: [],
+    warned_checks: [{ name: "assert_delivery_never_exceeds_volume", rows: 16 }],
+    failed_checks: [],
+    failed_steps: [],
+    failed_stages: [],
+    unmaterialized: [],
+    requested_by: "Darshil Thakkar",
+  };
+  const finished: FlowRequest = {
+    ...REQUEST,
+    status: "finished",
+    started_at: run.started_at,
+    finished_at: run.ended_at,
+    runs: [
+      {
+        run_id: "run-9",
+        first_day: "2026-10-05",
+        last_day: "2026-10-11",
+        outcome: "succeeded",
+      },
+    ],
+  };
+  const dialog = await startFrom({
+    "POST /data/sync": [
+      409,
+      { detail: { reason: "request_pending", request_id: 9 } },
+    ],
+    "GET /data/requests/9": [200, finished],
+    "GET /data/runs": [
+      200,
+      { runs: [run], days_never_asked: [], published_instruments: 0 },
+    ],
+  });
+
+  expect(
+    await within(dialog).findByText("11 Oct 2026, 23:41 to 23:59, 18 min 2 s."),
+  ).toBeTruthy();
+  expect(within(dialog).getByText("Succeeded")).toBeTruthy();
+  expect(
+    within(
+      within(dialog).getByRole("table", {
+        name: "Daily file counts from this sync",
+      }),
+    ).getAllByRole("row")[1].textContent,
+  ).toBe("Published5555");
+  expect(
+    within(dialog).getByText("131 passed, 1 warned, 0 failed"),
+  ).toBeTruthy();
+  expect(
+    within(dialog).getByText("assert_delivery_never_exceeds_volume"),
+  ).toBeTruthy();
 });
