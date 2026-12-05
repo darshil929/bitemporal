@@ -53,7 +53,11 @@ export function SyncButton({ isAdmin }: Readonly<{ isAdmin: boolean }>) {
           Sync
         </Button>
       )}
-      <SyncDialog open={isOpen} onClose={() => setIsOpen(false)} />
+      <SyncDialog
+        open={isOpen}
+        onClose={() => setIsOpen(false)}
+        status={status ?? null}
+      />
     </>
   );
 }

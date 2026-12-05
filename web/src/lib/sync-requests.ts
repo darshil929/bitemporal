@@ -9,12 +9,27 @@ import {
 import { DAILY_SOURCES } from "@/lib/run-history";
 
 type Running = components["schemas"]["RunningSyncResponse"];
+type Stage = NonNullable<Running["current_stage"]>;
 type Duration = components["schemas"]["DurationResponse"];
 export type SyncEstimate = components["schemas"]["SyncEstimateResponse"];
 export type FlowRequest = components["schemas"]["FlowRequestResponse"];
 
 export const ADMIN_ONLY = "Only an admin starts a sync";
 export const INDIA_TIME = "Times in India time";
+export const START_FAILED = "The sync could not be requested. Try again.";
+export const NOTHING_STARTED =
+  "Nothing was started and nothing changed. The request is kept with its reason.";
+
+export const STAGE_LABELS: Record<Stage, string> = {
+  prices: "Prices",
+  identity: "Identity and trading days",
+  delivery: "Delivery",
+  actions: "Corporate actions",
+  names: "Names",
+  models: "Models and their tests",
+  features: "Features and their checks",
+  checks: "Checks",
+};
 
 export const RANGE_REFUSALS: Readonly<Record<string, string>> = {
   range_reversed: "The first day comes after the last",
