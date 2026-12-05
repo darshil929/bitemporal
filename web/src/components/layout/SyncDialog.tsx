@@ -11,6 +11,7 @@ import { DayRangeInput } from "@/components/controls/DayRangeInput";
 import { Banner } from "@/components/layout/Banner";
 import { Dialog, DialogActions } from "@/components/layout/Dialog";
 import { Skeleton } from "@/components/layout/Skeleton";
+import { SyncProgress } from "@/components/layout/SyncProgress";
 import { STATE_GLYPHS } from "@/components/status/data-state-glyphs";
 import { ProgressList } from "@/components/status/ProgressList";
 import { StatusPill } from "@/components/status/StatusPill";
@@ -40,8 +41,9 @@ import {
 type Range = Readonly<{ first_day: string; last_day: string }>;
 type EstimateRow = ReturnType<typeof estimateRows>[number];
 
-// A request is read again every five seconds until the flows take it up or refuse it.
+// A request is read again every five seconds until its run ends or the flows refuse it.
 const READ_REQUEST_EVERY_MS = 5_000;
+const UNDER_WAY = new Set<FlowRequest["status"]>(["requested", "started"]);
 const SUBTITLE =
   "Brings the data up to date over a range of days, the seven ending today by default.";
 const ESTIMATE_FAILED = "The estimate is unavailable. Try again.";
@@ -154,6 +156,9 @@ function RequestBody({ request }: Readonly<{ request?: FlowRequest }>) {
       {request.status === "requested" ? (
         <ProgressList rows={PENDING_STAGES} />
       ) : null}
+      {request.status === "started" ? (
+        <SyncProgress requestId={request.id} />
+      ) : null}
     </>
   );
 }
@@ -230,7 +235,7 @@ export function SyncDialog({
     {
       enabled: open && requestId !== null,
       refetchInterval: (query) =>
-        query.state.data?.status === "requested"
+        query.state.data && UNDER_WAY.has(query.state.data.status)
           ? READ_REQUEST_EVERY_MS
           : false,
     },
