@@ -1,6 +1,7 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { Button } from "@/components/controls/Button";
@@ -10,9 +11,15 @@ import { readStatusEvery } from "@/components/status/DataStatusPill";
 import { apiQueries } from "@/lib/api-client";
 import { ADMIN_ONLY, syncButtonText } from "@/lib/sync-requests";
 
+// `?sync=1` opens the dialog over any signed-in page.
+const ADDRESS_KEY = "sync";
+
 // Opens the sync dialog; while a sync waits or runs it names the stage and the time left, and for a
 // member it stays off with the reason.
 export function SyncButton({ isAdmin }: Readonly<{ isAdmin: boolean }>) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
   const [isOpen, setIsOpen] = useState(false);
   const { data: status } = apiQueries.useQuery(
     "get",
@@ -20,22 +27,32 @@ export function SyncButton({ isAdmin }: Readonly<{ isAdmin: boolean }>) {
     undefined,
     { refetchInterval: readStatusEvery },
   );
+  const isAddressed = params.get(ADDRESS_KEY) === "1";
   const running = status?.running ?? null;
-  if (!isAdmin) {
-    return (
-      <Tooltip text={ADMIN_ONLY}>
-        <span tabIndex={0} className="inline-flex rounded-sm outline-none">
-          <Button disabled>
-            <RefreshCw aria-hidden="true" />
-            Sync
-          </Button>
-        </span>
-      </Tooltip>
-    );
+
+  function close() {
+    setIsOpen(false);
+    if (!isAddressed) return;
+    const rest = new URLSearchParams(params);
+    rest.delete(ADDRESS_KEY);
+    const query = rest.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, {
+      scroll: false,
+    });
   }
+
   return (
     <>
-      {running ? (
+      {!isAdmin ? (
+        <Tooltip text={ADMIN_ONLY}>
+          <span tabIndex={0} className="inline-flex rounded-sm outline-none">
+            <Button disabled>
+              <RefreshCw aria-hidden="true" />
+              Sync
+            </Button>
+          </span>
+        </Tooltip>
+      ) : running ? (
         <button
           type="button"
           onClick={() => setIsOpen(true)}
@@ -54,8 +71,9 @@ export function SyncButton({ isAdmin }: Readonly<{ isAdmin: boolean }>) {
         </Button>
       )}
       <SyncDialog
-        open={isOpen}
-        onClose={() => setIsOpen(false)}
+        open={isOpen || isAddressed}
+        onClose={close}
+        isAdmin={isAdmin}
         status={status ?? null}
       />
     </>

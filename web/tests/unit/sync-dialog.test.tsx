@@ -39,7 +39,19 @@ const fetchMock = vi.hoisted(() => {
   return mock;
 });
 
-beforeEach(() => fetchMock.mockReset());
+// The address the shell is at, and where closing the dialog sends it.
+const address = vi.hoisted(() => ({ search: "", replace: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/screener",
+  useRouter: () => ({ replace: address.replace }),
+  useSearchParams: () => new URLSearchParams(address.search),
+}));
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  address.search = "";
+  address.replace.mockReset();
+});
 afterEach(cleanup);
 
 const minutes = (count: number) => ({ minutes: count, seconds: count * 60 });
@@ -315,4 +327,37 @@ test("while a sync runs the button names its stage and time left, and opens the 
     ),
   ).toBeTruthy();
   expect(within(dialog).getByText("Running")).toBeTruthy();
+});
+
+test("a member opening the dialog by its address reads why there is no Start", async () => {
+  address.search = "view=3&sync=1";
+  answering(IDLE);
+  showButton(false);
+
+  const dialog = await screen.findByRole("dialog", { name: "Sync" });
+  expect(within(dialog).getByText("Only an admin starts a sync.")).toBeTruthy();
+  expect(
+    await within(dialog).findByText("Figures for 9 Oct 2026. No sync running."),
+  ).toBeTruthy();
+  expect(within(dialog).getByText("Fresh")).toBeTruthy();
+  expect(within(dialog).queryByRole("button", { name: "Start" })).toBeNull();
+
+  fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[1]);
+  expect(address.replace).toHaveBeenCalledWith("/screener?view=3", {
+    scroll: false,
+  });
+  expect(
+    fetchMock.mock.calls.some(([request]) =>
+      request?.url.includes("/data/sync/estimate"),
+    ),
+  ).toBe(false);
+});
+
+test("an admin opening the dialog by its address reads the estimate", async () => {
+  address.search = "sync=1";
+  answering(IDLE);
+  showButton(true);
+
+  const dialog = await screen.findByRole("dialog", { name: "Sync" });
+  expect(await within(dialog).findByText("About 33 minutes.")).toBeTruthy();
 });

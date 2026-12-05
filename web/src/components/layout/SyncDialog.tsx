@@ -11,19 +11,22 @@ import { DayRangeInput } from "@/components/controls/DayRangeInput";
 import { Banner } from "@/components/layout/Banner";
 import { Dialog, DialogActions } from "@/components/layout/Dialog";
 import { Skeleton } from "@/components/layout/Skeleton";
+import { STATE_GLYPHS } from "@/components/status/data-state-glyphs";
 import { ProgressList } from "@/components/status/ProgressList";
 import { StatusPill } from "@/components/status/StatusPill";
 import { type DataTableColumn, DataTable } from "@/components/tables/DataTable";
 import { apiClient, apiQueries } from "@/lib/api-client";
-import type { DataStatus } from "@/lib/data-status";
+import { type DataStatus, isFlagged, STATE_WORDS } from "@/lib/data-status";
 import { formatCount, formatDayRange } from "@/lib/format";
 import {
+  ADMIN_ONLY,
   estimateBasis,
   estimateHeadline,
   estimateRows,
   estimateSplit,
   type FlowRequest,
   INDIA_TIME,
+  memberLine,
   NOTHING_STARTED,
   RANGE_REFUSALS,
   rangeBounds,
@@ -155,6 +158,29 @@ function RequestBody({ request }: Readonly<{ request?: FlowRequest }>) {
   );
 }
 
+// In place of the range, a member reads why there is no Start and how current the figures are.
+function MemberBody({ status }: Readonly<{ status: DataStatus | null }>) {
+  return (
+    <>
+      <p className="text-cell leading-normal text-text-muted">{ADMIN_ONLY}.</p>
+      {status ? (
+        <StatusLine
+          pill={
+            <StatusPill
+              tone={isFlagged(status.state) ? "flag" : "neutral"}
+              icon={STATE_GLYPHS[status.state]}
+            >
+              {STATE_WORDS[status.state]}
+            </StatusPill>
+          }
+        >
+          {memberLine(status)}
+        </StatusLine>
+      ) : null}
+    </>
+  );
+}
+
 function detailOf(error: unknown): Record<string, unknown> {
   const detail = (error as { detail?: unknown } | null | undefined)?.detail;
   return typeof detail === "object" && detail !== null
@@ -163,14 +189,16 @@ function detailOf(error: unknown): Record<string, unknown> {
 }
 
 // A range of days and what a sync over it asks each daily file for and takes, then the request
-// Start writes.
+// Start writes; a member reads why there is no Start.
 export function SyncDialog({
   open,
   onClose,
+  isAdmin,
   status,
 }: Readonly<{
   open: boolean;
   onClose: () => void;
+  isAdmin: boolean;
   status: DataStatus | null;
 }>) {
   const queryClient = useQueryClient();
@@ -181,10 +209,10 @@ export function SyncDialog({
   const [hasStartFailed, setHasStartFailed] = useState(false);
   const runningId = status?.running?.request_id ?? null;
   // A request waiting or running when the dialog opens stays shown once it ends.
-  if (open && requestId === null && runningId !== null) {
+  if (open && isAdmin && requestId === null && runningId !== null) {
     setRequestId(runningId);
   }
-  const isEstimate = requestId === null;
+  const isEstimate = isAdmin && requestId === null;
   const estimate = apiQueries.useQuery(
     "get",
     "/data/sync/estimate",
@@ -289,7 +317,9 @@ export function SyncDialog({
         />
       }
     >
-      {requestId !== null ? (
+      {!isAdmin ? (
+        <MemberBody status={status} />
+      ) : requestId !== null ? (
         <RequestBody request={shownRequest} />
       ) : data && shown ? (
         <>
