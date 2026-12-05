@@ -36,9 +36,9 @@ export function FirstAdminForm() {
         password,
       },
     });
-    // An admin created, here or meanwhile elsewhere, leaves nothing to set up.
+    // An admin created, here or meanwhile elsewhere, moves the setup on to the history load.
     if (response.ok || response.status === 409) {
-      router.replace("/");
+      router.replace("/setup");
       router.refresh();
       return;
     }
