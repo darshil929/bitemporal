@@ -43,6 +43,7 @@ ATTEMPT = (
 SYNC_STEPS = {
     "bse_bhavcopy": 20,
     "instrument_identity": 90,
+    "instrument_identity_every_bar_sits_inside_a_listing": 4,
     "dbt_models": 700,
     "daily_features": 180,
 }
@@ -107,7 +108,11 @@ async def test_a_running_sync_shows_its_stages_and_the_steps_left(
     progress: Progress, admin_headers: dict[str, str]
 ) -> None:
     request = progress.request()
-    for step in ("bse_bhavcopy", "instrument_identity"):
+    for step in (
+        "bse_bhavcopy",
+        "instrument_identity",
+        "instrument_identity_every_bar_sits_inside_a_listing",
+    ):
         progress.execute(STEP, ("running", step, 1, "succeeded"))
 
     shown = (await progress.read(request, admin_headers)).json()
