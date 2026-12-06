@@ -1,24 +1,33 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { Clock } from "lucide-react";
+import { useState } from "react";
 
 import { cn } from "cn";
 
+import { Button } from "@/components/controls/Button";
+import { Banner } from "@/components/layout/Banner";
 import { Skeleton } from "@/components/layout/Skeleton";
+import { RequestBody } from "@/components/layout/SyncDialog";
+import { readStatusEvery } from "@/components/status/DataStatusPill";
 import { StatusPill } from "@/components/status/StatusPill";
 import { type DataTableColumn, DataTable } from "@/components/tables/DataTable";
-import { apiQueries } from "@/lib/api-client";
+import { apiClient, apiQueries } from "@/lib/api-client";
 import { formatCount, formatDayRange } from "@/lib/format";
 import {
   aboutDuration,
+  BROWSER_CAN_CLOSE,
   estimateNote,
   HISTORY_INTRO,
+  HISTORY_START_FAILED,
   type HistoryEstimate,
   OLDER_WAITING,
   windowName,
   windowRequests,
   windowSpan,
 } from "@/lib/history-load";
+import { INDIA_TIME } from "@/lib/sync-requests";
 
 type Row = Readonly<{
   window: HistoryEstimate["windows"][number];
@@ -26,6 +35,8 @@ type Row = Readonly<{
   fixed: string | null;
 }>;
 
+// A request is read again every five seconds until its run ends or the flows refuse it.
+const READ_REQUEST_EVERY_MS = 5_000;
 const CARD =
   "flex flex-col gap-4 rounded-sm border border-border bg-surface-raised p-6";
 const TITLE = "text-[20px] font-semibold tracking-[-0.01em] text-text";
@@ -78,10 +89,83 @@ const COLUMNS: readonly DataTableColumn<Row>[] = [
   },
 ];
 
-// The history load's two windows before anything starts: their days, the days each asks the daily
-// files for, and how long the requests and the other steps take.
+function detailOf(error: unknown): Record<string, unknown> {
+  const detail = (error as { detail?: unknown } | null | undefined)?.detail;
+  return typeof detail === "object" && detail !== null
+    ? (detail as Record<string, unknown>)
+    : {};
+}
+
+// The history load's estimate and Start, then the request as it stands, read from the database so a
+// reopened page shows where it is.
 export function HistoryLoad() {
-  const estimate = apiQueries.useQuery("get", "/data/bootstrap/estimate");
+  const queryClient = useQueryClient();
+  const [requestId, setRequestId] = useState<number | null>(null);
+  const [isStarting, setIsStarting] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
+  const status = apiQueries.useQuery("get", "/data/status", undefined, {
+    refetchInterval: readStatusEvery,
+  });
+  const running = status.data?.running;
+  // A history load waiting or running stays shown once it ends.
+  if (requestId === null && running?.flow === "bootstrap") {
+    setRequestId(running.request_id);
+  }
+  const estimate = apiQueries.useQuery(
+    "get",
+    "/data/bootstrap/estimate",
+    undefined,
+    { enabled: requestId === null },
+  );
+  const request = apiQueries.useQuery(
+    "get",
+    "/data/requests/{request_id}",
+    { params: { path: { request_id: requestId ?? 0 } } },
+    {
+      enabled: requestId !== null,
+      refetchInterval: (query) =>
+        query.state.data &&
+        (query.state.data.status === "requested" ||
+          query.state.data.status === "started")
+          ? READ_REQUEST_EVERY_MS
+          : false,
+    },
+  );
+
+  async function start() {
+    setIsStarting(true);
+    setHasFailed(false);
+    const answer = await apiClient.POST("/data/bootstrap").catch(() => null);
+    setIsStarting(false);
+    void queryClient.invalidateQueries({ queryKey: ["get", "/data/status"] });
+    if (answer?.data) {
+      const path = { request_id: answer.data.id };
+      const { queryKey } = apiQueries.queryOptions(
+        "get",
+        "/data/requests/{request_id}",
+        { params: { path } },
+      );
+      queryClient.setQueryData(queryKey, answer.data);
+      return setRequestId(answer.data.id);
+    }
+    const pending = detailOf(answer?.error).request_id;
+    if (typeof pending === "number") return setRequestId(pending);
+    setHasFailed(true);
+  }
+
+  if (requestId !== null) {
+    return (
+      <section className={cn(CARD, "max-w-[920px]")}>
+        <h1 className={TITLE}>Load the history</h1>
+        <Banner tone="neutral">{BROWSER_CAN_CLOSE}</Banner>
+        <RequestBody
+          request={request.data}
+          context={{ publishedDay: status.data?.published_day ?? null }}
+        />
+        <p className="text-header font-normal text-text-subtle">{INDIA_TIME}</p>
+      </section>
+    );
+  }
   const windows = estimate.data?.windows ?? [];
   const fixed = estimate.data?.fixed;
   const rows = windows.map((window, index) => ({
@@ -115,6 +199,19 @@ export function HistoryLoad() {
         ) : (
           <Skeleton className="h-40 w-full" />
         )}
+        {hasFailed ? (
+          <p className="text-cell text-flag">{HISTORY_START_FAILED}</p>
+        ) : null}
+        <div>
+          <Button
+            kind="primary"
+            isBusy={isStarting}
+            disabled={!estimate.data}
+            onClick={() => void start()}
+          >
+            Start loading
+          </Button>
+        </div>
       </section>
       {older ? (
         <section className={cn(CARD, "w-[448px] max-w-full")}>

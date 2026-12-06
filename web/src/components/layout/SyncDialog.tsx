@@ -59,11 +59,10 @@ const SUBTITLE =
   "Brings the data up to date over a range of days, the seven ending today by default.";
 const ESTIMATE_FAILED = "The estimate is unavailable. Try again.";
 
-const PENDING_STAGES = Object.entries(STAGE_LABELS).map(([key, label]) => ({
-  key,
-  label,
-  state: "pending" as const,
-}));
+// A run's checks run within its models and features steps, so a waiting run lists those steps alone.
+const PENDING_STAGES = Object.entries(STAGE_LABELS)
+  .filter(([key]) => key !== "checks")
+  .map(([key, label]) => ({ key, label, state: "pending" as const }));
 
 const REQUEST_PILLS: Record<FlowRequest["status"], [string, LucideIcon?]> = {
   requested: ["Requested", Clock],
@@ -139,7 +138,7 @@ function StatusLine({
 }
 
 // A request as it stands: who asked and when, why the flows refused it, or the stages it waits on.
-function RequestBody({
+export function RequestBody({
   request,
   context,
 }: Readonly<{

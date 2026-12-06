@@ -252,7 +252,6 @@ test("Start writes the request over the range and shows it waiting on every stag
     "Names",
     "Models and their tests",
     "Features and their checks",
-    "Checks",
   ]);
   const posted = fetchMock.mock.calls.find(([r]) => r?.method === "POST");
   expect(await posted?.[0].json()).toEqual({
