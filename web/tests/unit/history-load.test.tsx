@@ -300,3 +300,118 @@ test("once the recent years land the application opens while the older years loa
     ),
   ).toBeTruthy();
 });
+
+test("a source that refused is named above the windows, each failed fetch listed as stored", async () => {
+  loading([], {
+    "GET /data/requests/4/progress": [
+      200,
+      {
+        status: "running",
+        current_stage: "actions",
+        time_left: null,
+        stages: [{ stage: "actions", state: "running" }],
+        fetches: {
+          ...YEARS,
+          failures: [
+            {
+              source: "bse_bhavcopy_equity",
+              key: "2016-12-08",
+              detail: "file carried the prices of 2016-11-28",
+            },
+            {
+              source: "bse_corporate_actions",
+              key: "20240101-20241231",
+              detail: "bse_corporate_actions did not serve",
+            },
+          ],
+        },
+      },
+    ],
+  });
+
+  expect(
+    await screen.findByText(
+      "BSE corporate actions did not answer every request. The load carries on, and the next sync asks again.",
+    ),
+  ).toBeTruthy();
+  const table = screen.getByRole("table", {
+    name: "Fetches that failed, with their reasons as stored",
+  });
+  expect(
+    Array.from(table.querySelectorAll("tbody tr")).map(
+      (row) => row.textContent,
+    ),
+  ).toEqual([
+    "BSE pricesThu 8 Dec 2016file carried the prices of 2016-11-28",
+    "BSE corporate actions20240101-20241231bse_corporate_actions did not serve",
+  ]);
+});
+
+test("a finished load reads the recent years' checks and lists the older years' failed days", async () => {
+  const record = (run_id: string, outcome: string, failures: unknown[]) => ({
+    run_id,
+    outcome,
+    checks_passed: 131,
+    warned_checks: [
+      { name: "assert_capital_actions_reported_by_both_venues", rows: 15 },
+    ],
+    failed_checks: [],
+    failed_steps: [],
+    failed_stages: [],
+    failures,
+  });
+  const runs: FlowRequest["runs"] = [
+    {
+      run_id: "recent",
+      first_day: "2024-12-06",
+      last_day: "2026-12-05",
+      outcome: "succeeded",
+    },
+    {
+      run_id: "older",
+      first_day: "2011-06-22",
+      last_day: "2024-12-05",
+      outcome: "failed",
+    },
+  ];
+  loading(runs, {
+    "GET /data/requests/4": [
+      200,
+      {
+        ...REQUEST,
+        status: "finished",
+        started_at: REQUEST.requested_at,
+        runs,
+      },
+    ],
+    "GET /data/runs": [
+      200,
+      {
+        days_never_asked: [],
+        published_instruments: 0,
+        runs: [
+          record("recent", "succeeded", []),
+          record("older", "failed", [
+            {
+              source: "bse_bhavcopy",
+              key: "2016-12-09",
+              detail: "file carried the prices of 2016-11-28",
+            },
+          ]),
+        ],
+      },
+    ],
+  });
+
+  expect(
+    await screen.findByText(
+      "6 Dec 2024 to 5 Dec 2026. Checks 131 passed, 1 warned, 0 failed.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      "22 Jun 2011 to 5 Dec 2024, 4,916 days. The failed days are listed with their reasons.",
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText("Fri 9 Dec 2016")).toBeTruthy();
+});

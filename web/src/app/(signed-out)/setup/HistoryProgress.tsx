@@ -19,17 +19,28 @@ import { formatCount, formatDayRange } from "@/lib/format";
 import {
   BROWSER_CAN_CLOSE,
   canOpen,
+  FAILED_LISTED,
+  type FailedRow,
+  failedRows,
   type HistoryEstimate,
   OLDER_NOT_STARTED,
   OLDER_RUNNING,
   OLDER_WAITING,
   RECENT_OPEN,
   recordedStageRows,
+  refusedSentence,
   startedLine,
   windowName,
   windowSpan,
 } from "@/lib/history-load";
-import { OUTCOME_WORDS, runDetail } from "@/lib/run-history";
+import {
+  checksLine,
+  DAILY_SOURCES,
+  OUTCOME_WORDS,
+  type RecordedRun,
+  runDetail,
+  sourceLabel,
+} from "@/lib/run-history";
 import { DAILY_FILES, type FlowRequest, stageRows } from "@/lib/sync-requests";
 
 type Window = HistoryEstimate["windows"][number];
@@ -73,6 +84,39 @@ const YEAR_COLUMNS: readonly DataTableColumn<Year>[] = [
   })),
 ];
 
+const FAILED_COLUMNS: readonly DataTableColumn<FailedRow>[] = [
+  { key: "file", header: "Source", width: "180px", cell: (row) => row.file },
+  {
+    key: "slice",
+    header: "Day or range",
+    width: "190px",
+    cell: (row) => row.slice,
+  },
+  { key: "reason", header: "Reason, as stored", cell: (row) => row.reason },
+];
+
+function FailedFetches({ rows }: Readonly<{ rows: readonly FailedRow[] }>) {
+  return rows.length > 0 ? (
+    <DataTable
+      caption="Fetches that failed, with their reasons as stored"
+      columns={FAILED_COLUMNS}
+      rows={rows}
+      rowKey={(row) => row.id}
+      isFlagged={() => true}
+      rowHeight={32}
+    />
+  ) : null;
+}
+
+// A recorded run's failures name their sources by the assets that read them.
+const DAILY_ASSETS = new Set<string>(DAILY_SOURCES.map(([key]) => key));
+const recordedFailures = (run: RecordedRun | undefined): FailedRow[] =>
+  run
+    ? failedRows(run.failures, sourceLabel, (source) =>
+        DAILY_ASSETS.has(source),
+      )
+    : [];
+
 function OutcomePill({ outcome }: Readonly<{ outcome: Outcome }>) {
   return (
     <StatusPill
@@ -107,9 +151,22 @@ export function HistoryProgress({
   });
   const [recent, older] = request.runs;
   const [recentWindow, olderWindow] = windows;
-  const recentRecord = history.data?.runs.find(
-    (run) => run.run_id === recent?.run_id,
-  );
+  const recorded = (runId?: string) =>
+    history.data?.runs.find((run) => run.run_id === runId);
+  const [recentRecord, olderRecord] = [
+    recorded(recent?.run_id),
+    recorded(older?.run_id),
+  ];
+  const liveFailures = failedRows(progress.data?.fetches?.failures ?? []);
+  const [recentFailures, olderFailures] = [
+    recordedFailures(recentRecord),
+    recordedFailures(olderRecord),
+  ];
+  const refused = refusedSentence([
+    ...(isRunning ? liveFailures : []),
+    ...recentFailures,
+    ...olderFailures,
+  ]);
   const live =
     isRunning && progress.data ? (
       <>
@@ -123,6 +180,7 @@ export function HistoryProgress({
             rowHeight={32}
           />
         ) : null}
+        <FailedFetches rows={liveFailures} />
       </>
     ) : null;
 
@@ -130,6 +188,7 @@ export function HistoryProgress({
     <>
       <PageHeader title="Load the history" />
       <Banner tone="neutral">{BROWSER_CAN_CLOSE}</Banner>
+      {refused ? <Banner>{refused}</Banner> : null}
       <div className="flex flex-wrap items-start gap-gutter">
         <section
           className={cn(CARD, recent ? "w-full" : "w-[920px] max-w-full")}
@@ -140,13 +199,16 @@ export function HistoryProgress({
               <StatusLine pill={<OutcomePill outcome={recent.outcome} />}>
                 {formatDayRange(recent.first_day, recent.last_day)}.{" "}
                 {recentRecord &&
-                  (canOpen(recentRecord)
-                    ? RECENT_OPEN
-                    : runDetail(recentRecord))}
+                  (!canOpen(recentRecord)
+                    ? runDetail(recentRecord)
+                    : isRunning
+                      ? RECENT_OPEN
+                      : `Checks ${checksLine(recentRecord)}.`)}
               </StatusLine>
               {recentRecord ? (
                 <ProgressList rows={recordedStageRows(recentRecord)} />
               ) : null}
+              <FailedFetches rows={recentFailures} />
               {recentRecord && canOpen(recentRecord) ? (
                 <div>
                   <Link
@@ -174,9 +236,18 @@ export function HistoryProgress({
           >
             <h2 className={TITLE}>Older years</h2>
             {older ? (
-              <StatusLine pill={<OutcomePill outcome={older.outcome} />}>
-                {windowSpan(olderWindow)}.
-              </StatusLine>
+              <>
+                <StatusLine pill={<OutcomePill outcome={older.outcome} />}>
+                  {windowSpan(olderWindow)}.{" "}
+                  {olderRecord &&
+                    (olderFailures.length > 0
+                      ? FAILED_LISTED
+                      : olderRecord.outcome === "failed"
+                        ? runDetail(olderRecord)
+                        : `Checks ${checksLine(olderRecord)}.`)}
+                </StatusLine>
+                <FailedFetches rows={olderFailures} />
+              </>
             ) : recent && isRunning ? (
               <>
                 <StatusLine
