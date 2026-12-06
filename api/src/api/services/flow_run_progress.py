@@ -74,6 +74,12 @@ class Progress:
 def stage_of(step: str) -> str:
     if step in STEP_STAGES:
         return STEP_STAGES[step]
+    # A check runs as a step named after the asset it checks, and belongs to that asset's stage.
+    checked = max(
+        (asset for asset in STEP_STAGES if step.startswith(f"{asset}_")), key=len, default=None
+    )
+    if checked is not None:
+        return STEP_STAGES[checked]
     # The tables the models read are steps of their own, held until every writer finished.
     if step.startswith("market__"):
         return "models"
