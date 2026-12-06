@@ -6,9 +6,11 @@ import {
   formatDateTime,
   formatDayRange,
   formatHoursMinutes,
+  formatWeekday,
 } from "@/lib/format";
 import type { RecordedRun } from "@/lib/run-history";
 import {
+  DAILY_FILES,
   type FlowRequest,
   INDIA_TIME,
   STAGE_LABELS,
@@ -26,6 +28,7 @@ export const OLDER_RUNNING = "Loading now; the application is open.";
 export const OLDER_NOT_STARTED =
   "Starts only once the recent years finish without a failed step.";
 export const RECENT_OPEN = "The application is open.";
+export const FAILED_LISTED = "The failed days are listed with their reasons.";
 export const HISTORY_START_FAILED =
   "The history load could not be requested. Try again.";
 export const BROWSER_CAN_CLOSE =
@@ -94,4 +97,49 @@ export function recordedStageRows(run: RecordedRun): ProgressRow[] {
         ? "failed"
         : "done",
     }));
+}
+
+type FailedFetch = Readonly<{ source: string; key: string; detail: string }>;
+export type FailedRow = Readonly<{
+  id: string;
+  file: string;
+  slice: string;
+  reason: string;
+  isDaily: boolean;
+}>;
+
+// The sources by the ids a run's progress names its fetches by.
+const SOURCE_NAMES: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(DAILY_FILES),
+  bse_corporate_actions: "BSE corporate actions",
+  nse_corporate_actions: "NSE corporate actions",
+  bse_scrip_list: "BSE list of scrips",
+  nse_equity_list: "NSE lists of equities",
+};
+const DAILY_IDS = new Set(DAILY_FILES.map(([id]) => id));
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Each failed fetch with its source, the day or range it asked for, and its reason as stored. */
+export function failedRows(
+  failures: readonly FailedFetch[],
+  name: (source: string) => string = (source) => SOURCE_NAMES[source] ?? source,
+  isDaily: (source: string) => boolean = (source) => DAILY_IDS.has(source),
+): FailedRow[] {
+  return failures.map(({ source, key, detail }) => ({
+    id: `${source}:${key}`,
+    file: name(source),
+    slice: DAY.test(key) ? formatWeekday(key) : key,
+    reason: detail,
+    isDaily: isDaily(source),
+  }));
+}
+
+/** The sources other than the daily files that failed a request, each named once. */
+export function refusedSentence(rows: readonly FailedRow[]): string | null {
+  const sources = [
+    ...new Set(rows.filter((row) => !row.isDaily).map((row) => row.file)),
+  ];
+  return sources.length > 0
+    ? `${sources.join(", ")} did not answer every request. The load carries on, and the next sync asks again.`
+    : null;
 }
