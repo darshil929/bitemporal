@@ -123,7 +123,7 @@ function EstimateFigures({
   );
 }
 
-function StatusLine({
+export function StatusLine({
   pill,
   children,
 }: Readonly<{ pill: ReactNode; children: ReactNode }>) {
