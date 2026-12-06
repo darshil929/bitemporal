@@ -186,27 +186,29 @@ test("the admin of an empty installation reads the history load's estimate", asy
       asked_again: 0,
       to_request: count,
     }));
-  fetchMock.mockResolvedValue(
+  fetchMock.mockImplementation(async (request) =>
     answer(
-      {
-        fixed: null,
-        windows: [
-          {
-            first_day: "2024-10-12",
-            last_day: "2026-10-11",
-            days: 730,
-            duration: minutes(25),
-            sources: files(730, 730, "2024-10-12"),
+      request.url.endsWith("/data/status")
+        ? { published_day: null, running: null }
+        : {
+            fixed: null,
+            windows: [
+              {
+                first_day: "2024-10-12",
+                last_day: "2026-10-11",
+                days: 730,
+                duration: minutes(25),
+                sources: files(730, 730, "2024-10-12"),
+              },
+              {
+                first_day: "2011-06-22",
+                last_day: "2024-10-11",
+                days: 4861,
+                duration: minutes(162),
+                sources: files(4861, 2861, "2016-12-12"),
+              },
+            ],
           },
-          {
-            first_day: "2011-06-22",
-            last_day: "2024-10-11",
-            days: 4861,
-            duration: minutes(162),
-            sources: files(4861, 2861, "2016-12-12"),
-          },
-        ],
-      },
       200,
     ),
   );

@@ -14,6 +14,10 @@ type Duration = components["schemas"]["DurationResponse"];
 export const HISTORY_INTRO =
   "The two most recent years load first, and the application opens once they land. The older years follow in a second run.";
 export const OLDER_WAITING = "Starts when the recent years finish.";
+export const HISTORY_START_FAILED =
+  "The history load could not be requested. Try again.";
+export const BROWSER_CAN_CLOSE =
+  "The browser can close. The load carries on, and this page shows where it stands when reopened.";
 const PACE =
   "One request every two seconds per daily file, both venues' prices side by side, then delivery; corporate actions and the lists of securities add about a minute.";
 const UNMEASURED =
