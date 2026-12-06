@@ -2,9 +2,9 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
-from sqlalchemy import text
+from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db.database import Database
@@ -27,7 +27,7 @@ CANDIDATE = text("select *, now() as now from sign_in_candidate(:username)")
 RECORD_FAILURE = text("select record_failed_sign_in(:account, :until)")
 START = text(
     "insert into app_session (owner_id, token_hash, user_agent_summary)"
-    " values (:owner, :token, :agent)"
+    " values (:owner, :token, :agent) returning id"
 )
 CLEAR_FAILURES = text(
     "update app_user set failed_sign_ins = 0, sign_in_paused_until = null"
@@ -61,6 +61,21 @@ def pause_after(failures: int) -> timedelta | None:
     return min(FIRST_PAUSE * (1 << (failures - FREE_FAILURES - 1)), LONGEST_PAUSE)
 
 
+def running_pause(candidate: Row[Any]) -> datetime | None:
+    """When the pause in force on the candidate's account ends, or None where none is."""
+    until: datetime | None = candidate.sign_in_paused_until
+    return until if until is not None and until > candidate.now else None
+
+
+async def record_wrong_password(database: Database, candidate: Row[Any]) -> datetime | None:
+    """Count a wrong password against the candidate's account; when the pause it starts ends."""
+    pause = pause_after(candidate.failed_sign_ins + 1)
+    until = candidate.now + pause if pause else None
+    async with database.transaction() as transaction:
+        await transaction.execute(RECORD_FAILURE, {"account": candidate.id, "until": until})
+    return until
+
+
 async def sign_in(
     database: Database, username: str, password: str, user_agent: str | None
 ) -> SignedIn:
@@ -72,15 +87,12 @@ async def sign_in(
     if candidate is None:
         await verify(password, unmatched_hash())
         raise SignInRefused("wrong_credentials")
-    if candidate.sign_in_paused_until and candidate.sign_in_paused_until > candidate.now:
-        raise SignInRefused("paused", candidate.sign_in_paused_until)
+    if paused_until := running_pause(candidate):
+        raise SignInRefused("paused", paused_until)
 
     matches, rehashed = await verify(password, candidate.password_hash)
     if not matches:
-        pause = pause_after(candidate.failed_sign_ins + 1)
-        until = candidate.now + pause if pause else None
-        async with database.transaction() as transaction:
-            await transaction.execute(RECORD_FAILURE, {"account": candidate.id, "until": until})
+        until = await record_wrong_password(database, candidate)
         raise SignInRefused("paused", until) if until else SignInRefused("wrong_credentials")
     if candidate.disabled_at is not None:
         raise SignInRefused("disabled")
@@ -99,7 +111,15 @@ async def open_session(transaction: AsyncSession, owner: int, user_agent: str | 
     """A new session for the account, in a transaction acting for it."""
     cookie, token_hash = new_token()
     agent = user_agent[:USER_AGENT_LENGTH] if user_agent else None
-    await transaction.execute(START, {"owner": owner, "token": token_hash, "agent": agent})
+    values = {"owner": owner, "token": token_hash, "agent": agent}
+    session = (await transaction.execute(START, values)).scalar_one()
     account = (await transaction.execute(ACCOUNT, {"id": owner})).one()
-    # The account's first five columns are the signed-in person's, in order.
-    return SignedIn(SignedInUser(*account[:5]), cookie, account.session_max_hours)
+    person = SignedInUser(
+        account.id,
+        account.username,
+        account.display_name,
+        account.role,
+        account.must_change_password,
+        session_id=session,
+    )
+    return SignedIn(person, cookie, account.session_max_hours)
