@@ -28,6 +28,7 @@ def test_each_operation_carries_its_endpoint_name() -> None:
         "change_account",
         "change_entry_venue",
         "change_own_account",
+        "change_own_password",
         "change_password",
         "change_session_limits",
         "change_view",

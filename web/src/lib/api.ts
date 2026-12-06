@@ -28,6 +28,26 @@ export interface paths {
         patch: operations["change_own_account"];
         trace?: never;
     };
+    "/account/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Own Password
+         * @description Replace the person's password, ending their other running sessions.
+         */
+        post: operations["change_own_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/audit": {
         parameters: {
             query?: never;
@@ -1583,6 +1603,32 @@ export interface components {
             /** Username */
             username: string;
         };
+        /**
+         * PasswordChangeRefused
+         * @description Why a password change was refused, and until when where a pause is in force.
+         */
+        PasswordChangeRefused: {
+            /** Paused Until */
+            paused_until: string | null;
+            /** Reason */
+            reason: ("wrong_password" | "paused") | ("too_short" | "too_long" | "contains_a_name");
+        };
+        /** PasswordChangeRefusedResponse */
+        PasswordChangeRefusedResponse: {
+            detail: components["schemas"]["PasswordChangeRefused"];
+        };
+        /** PasswordChangeRequest */
+        PasswordChangeRequest: {
+            /** Current Password */
+            current_password: string;
+            /** New Password */
+            new_password: string;
+        };
+        /** PasswordChangedResponse */
+        PasswordChangedResponse: {
+            /** Other Sessions Ended */
+            other_sessions_ended: number;
+        };
         /** PasswordRefusedResponse */
         PasswordRefusedResponse: {
             /** Detail */
@@ -2615,6 +2661,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_own_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordChangedResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotSignedInResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordChangeRefusedResponse"];
                 };
             };
         };
