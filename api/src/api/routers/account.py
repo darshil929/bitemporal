@@ -1,9 +1,16 @@
 """The signed-in person's own account."""
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, HTTPException, status
 
 from api.dependencies import DatabaseDependency, SignedInDependency
-from api.schemas.account_settings import OwnAccountChangeRequest, OwnAccountResponse
+from api.schemas.account_settings import (
+    OwnAccountChangeRequest,
+    OwnAccountResponse,
+    PasswordChangedResponse,
+    PasswordChangeRefused,
+    PasswordChangeRefusedResponse,
+    PasswordChangeRequest,
+)
 from api.schemas.sessions import NotSignedInResponse
 from api.services import account_settings
 
@@ -29,3 +36,23 @@ async def change_own_account(
         database, user, body.display_name, body.theme
     )
     return OwnAccountResponse.model_validate(changed)
+
+
+@router.post(
+    "/password",
+    responses={status.HTTP_422_UNPROCESSABLE_CONTENT: {"model": PasswordChangeRefusedResponse}},
+)
+async def change_own_password(
+    body: PasswordChangeRequest, user: SignedInDependency, database: DatabaseDependency
+) -> PasswordChangedResponse:
+    """Replace the person's password, ending their other running sessions."""
+    try:
+        ended = await account_settings.change_own_password(
+            database, user, body.current_password, body.new_password
+        )
+    except account_settings.PasswordChangeRefused as refused:
+        detail = PasswordChangeRefused.model_validate(refused, from_attributes=True)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail.model_dump(mode="json")
+        ) from refused
+    return PasswordChangedResponse(other_sessions_ended=ended)

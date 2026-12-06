@@ -2048,6 +2048,96 @@
         "title": "OwnAccountResponse",
         "type": "object"
       },
+      "PasswordChangeRefused": {
+        "description": "Why a password change was refused, and until when where a pause is in force.",
+        "properties": {
+          "paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused Until"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "wrong_password",
+                  "paused"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "too_short",
+                  "too_long",
+                  "contains_a_name"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "reason",
+          "paused_until"
+        ],
+        "title": "PasswordChangeRefused",
+        "type": "object"
+      },
+      "PasswordChangeRefusedResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/PasswordChangeRefused"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "PasswordChangeRefusedResponse",
+        "type": "object"
+      },
+      "PasswordChangeRequest": {
+        "properties": {
+          "current_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "new_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "PasswordChangeRequest",
+        "type": "object"
+      },
+      "PasswordChangedResponse": {
+        "properties": {
+          "other_sessions_ended": {
+            "title": "Other Sessions Ended",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "other_sessions_ended"
+        ],
+        "title": "PasswordChangedResponse",
+        "type": "object"
+      },
       "PasswordRefusedResponse": {
         "properties": {
           "detail": {
@@ -4725,6 +4815,58 @@
           }
         },
         "summary": "Change Own Account",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/account/password": {
+      "post": {
+        "description": "Replace the person's password, ending their other running sessions.",
+        "operationId": "change_own_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordChangedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotSignedInResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordChangeRefusedResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Change Own Password",
         "tags": [
           "account"
         ]

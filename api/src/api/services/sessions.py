@@ -48,6 +48,7 @@ class SignedInUser:
     display_name: str
     role: Role
     must_change_password: bool
+    session_id: int
 
 
 @dataclass
@@ -117,6 +118,7 @@ async def signed_in_user(database: Database, cookie: str | None) -> SignedInUser
         display_name=standing.display_name,
         role=standing.role,
         must_change_password=standing.must_change_password,
+        session_id=session.id,
     )
 
 
