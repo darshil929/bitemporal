@@ -29,6 +29,8 @@ import {
 } from "@/lib/history-load";
 import { INDIA_TIME } from "@/lib/sync-requests";
 
+import { HistoryProgress } from "./HistoryProgress";
+
 type Row = Readonly<{
   window: HistoryEstimate["windows"][number];
   name: string;
@@ -111,12 +113,7 @@ export function HistoryLoad() {
   if (requestId === null && running?.flow === "bootstrap") {
     setRequestId(running.request_id);
   }
-  const estimate = apiQueries.useQuery(
-    "get",
-    "/data/bootstrap/estimate",
-    undefined,
-    { enabled: requestId === null },
-  );
+  const estimate = apiQueries.useQuery("get", "/data/bootstrap/estimate");
   const request = apiQueries.useQuery(
     "get",
     "/data/requests/{request_id}",
@@ -153,6 +150,12 @@ export function HistoryLoad() {
     setHasFailed(true);
   }
 
+  const shown = request.data;
+  if (shown?.status === "started" || shown?.status === "finished") {
+    return (
+      <HistoryProgress request={shown} windows={estimate.data?.windows ?? []} />
+    );
+  }
   if (requestId !== null) {
     return (
       <section className={cn(CARD, "max-w-[920px]")}>

@@ -1,10 +1,18 @@
+import type { ProgressRow } from "@/components/status/ProgressList";
 import type { components } from "@/lib/api";
 import {
   formatCount,
   formatDate,
+  formatDateTime,
   formatDayRange,
   formatHoursMinutes,
 } from "@/lib/format";
+import type { RecordedRun } from "@/lib/run-history";
+import {
+  type FlowRequest,
+  INDIA_TIME,
+  STAGE_LABELS,
+} from "@/lib/sync-requests";
 
 export type HistoryEstimate =
   components["schemas"]["BootstrapEstimateResponse"];
@@ -14,6 +22,10 @@ type Duration = components["schemas"]["DurationResponse"];
 export const HISTORY_INTRO =
   "The two most recent years load first, and the application opens once they land. The older years follow in a second run.";
 export const OLDER_WAITING = "Starts when the recent years finish.";
+export const OLDER_RUNNING = "Loading now; the application is open.";
+export const OLDER_NOT_STARTED =
+  "Starts only once the recent years finish without a failed step.";
+export const RECENT_OPEN = "The application is open.";
 export const HISTORY_START_FAILED =
   "The history load could not be requested. Try again.";
 export const BROWSER_CAN_CLOSE =
@@ -53,4 +65,33 @@ export function aboutDuration(duration: Duration): string {
 
 export function estimateNote({ fixed }: HistoryEstimate): string {
   return fixed ? PACE : `${PACE} ${UNMEASURED}`;
+}
+
+/** Who started the load and when, in India time. */
+export function startedLine({ started_at, requested_by }: FlowRequest): string {
+  const by = requested_by ? ` by ${requested_by}` : "";
+  return started_at
+    ? `Started ${formatDateTime(started_at)}${by}. ${INDIA_TIME}.`
+    : `${INDIA_TIME}.`;
+}
+
+/** The application opens once the recent years land: their run succeeded, or failed days alone. */
+export function canOpen(run: RecordedRun): boolean {
+  return (
+    run.outcome === "succeeded" ||
+    (run.outcome === "failed" && run.failed_steps.length === 0)
+  );
+}
+
+/** A recorded run's stages: those it failed, the rest done. */
+export function recordedStageRows(run: RecordedRun): ProgressRow[] {
+  return Object.entries(STAGE_LABELS)
+    .filter(([key]) => key !== "checks")
+    .map(([key, label]) => ({
+      key,
+      label,
+      state: run.failed_stages.some((stage) => stage === key)
+        ? "failed"
+        : "done",
+    }));
 }

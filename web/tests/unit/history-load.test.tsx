@@ -182,3 +182,121 @@ test("a history load the API does not take says so beside Start", async () => {
     ),
   ).toBeTruthy();
 });
+
+const RUNNING_STATUS = (request_id: number): DataStatus => ({
+  ...EMPTY,
+  state: "updating",
+  running: {
+    request_id,
+    flow: "bootstrap",
+    first_day: "2024-12-06",
+    last_day: "2026-12-05",
+    status: "running",
+    requested_at: REQUEST.requested_at,
+    started_at: "2026-12-05T18:11:30+00:00",
+    current_stage: "prices",
+    time_left: null,
+  },
+});
+
+const YEARS = {
+  first_day: "2024-12-06",
+  last_day: "2026-12-05",
+  days: null,
+  failures: [],
+  years: [
+    {
+      year: 2025,
+      days: 365,
+      answered: { bse_bhavcopy_equity: 365, nse_bhavcopy_equity: 365 },
+      failed: { bse_bhavcopy_equity: 2 },
+    },
+  ],
+};
+
+function loading(runs: FlowRequest["runs"], extra: Routes = {}): void {
+  const started = {
+    ...REQUEST,
+    status: "started",
+    started_at: "2026-12-05T18:11:30+00:00",
+    runs,
+  };
+  answering({
+    "GET /data/status": [200, RUNNING_STATUS(4)],
+    "GET /data/bootstrap/estimate": [200, ESTIMATE],
+    "GET /data/requests/4": [200, started],
+    "GET /data/requests/4/progress": [
+      200,
+      {
+        status: "running",
+        current_stage: "prices",
+        time_left: null,
+        stages: [{ stage: "prices", state: "running" }],
+        fetches: YEARS,
+      },
+    ],
+    ...extra,
+  });
+  showHistoryLoad();
+}
+
+test("the recent years load with each file's days by year, the older years waiting", async () => {
+  loading([]);
+
+  expect(
+    await screen.findByText(
+      "6 Dec 2024 to 5 Dec 2026, 730 days. Started 5 Dec 2026, 23:41 by Meera Rao. Times in India time.",
+    ),
+  ).toBeTruthy();
+  const rows = (await screen.findAllByRole("row")).map(
+    (row) => row.textContent,
+  );
+  expect(rows[1]).toBe("2025365365, 2 failed36500");
+  expect(screen.getByText("Waiting")).toBeTruthy();
+  expect(screen.getByText("Starts when the recent years finish.")).toBeTruthy();
+});
+
+test("once the recent years land the application opens while the older years load", async () => {
+  loading(
+    [
+      {
+        run_id: "recent",
+        first_day: "2024-12-06",
+        last_day: "2026-12-05",
+        outcome: "succeeded",
+      },
+    ],
+    {
+      "GET /data/runs": [
+        200,
+        {
+          days_never_asked: [],
+          published_instruments: 0,
+          runs: [
+            {
+              run_id: "recent",
+              outcome: "succeeded",
+              failed_steps: [],
+              failed_stages: [],
+              failures: [],
+              failed_checks: [],
+              warned_checks: [],
+            },
+          ],
+        },
+      ],
+    },
+  );
+
+  expect(
+    await screen.findByRole("link", { name: "Open Bitemporal" }),
+  ).toHaveProperty("href", "http://localhost:3000/");
+  expect(
+    screen.getByText("6 Dec 2024 to 5 Dec 2026. The application is open."),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      "22 Jun 2011 to 5 Dec 2024, 4,916 days. Loading now; the application is open.",
+    ),
+  ).toBeTruthy();
+});
