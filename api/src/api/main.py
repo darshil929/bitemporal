@@ -11,6 +11,7 @@ from api.cross_site import refuse_cross_site
 from api.db.database import Database
 from api.log_format import configure_logging
 from api.routers import (
+    account,
     admin,
     attention,
     auth,
@@ -59,6 +60,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(sessions.router)
+    app.include_router(account.router)
     app.include_router(setup.router)
     app.include_router(market.router)
     app.include_router(data.router)
