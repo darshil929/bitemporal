@@ -11,14 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.db.database import Database
 from api.services.device_names import device_name
 from api.services.passwords import PasswordProblem, hash_password, password_problem, verify
-from api.services.sessions import Role, SignedInUser
+from api.services.sessions import DEFAULT_THEME, Role, SignedInUser, Theme
 from api.services.sign_in import CANDIDATE, CLEAR_FAILURES, record_wrong_password, running_pause
 
-Theme = Literal["light", "dark"]
 PasswordChangeRefusal = Literal["wrong_password", "paused"] | PasswordProblem
-
-# An account no theme has been chosen for has no settings row and reads light.
-DEFAULT_THEME: Theme = "light"
 
 ACCOUNT = text(
     "select users.username, users.display_name, users.role,"

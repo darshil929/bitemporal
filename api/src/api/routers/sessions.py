@@ -16,4 +16,5 @@ async def session(user: SessionHolderDependency) -> SessionResponse:
         display_name=user.display_name,
         role=user.role,
         must_change_password=user.must_change_password,
+        theme=user.theme,
     )

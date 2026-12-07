@@ -113,6 +113,7 @@ async def test_a_running_session_names_the_person_it_acts_for(sessions: Sessions
         "display_name": "Asha",
         "role": "member",
         "must_change_password": False,
+        "theme": "light",
     }
 
 

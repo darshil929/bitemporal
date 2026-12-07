@@ -21,6 +21,7 @@ const ADMIN = {
   display_name: "Darshil Thakkar",
   role: "admin",
   must_change_password: false,
+  theme: "light",
 } as const;
 
 function shellAt(pathname: string) {
