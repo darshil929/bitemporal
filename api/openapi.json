@@ -2048,6 +2048,42 @@
         "title": "OwnAccountResponse",
         "type": "object"
       },
+      "OwnSessionResponse": {
+        "description": "A running session of the person's: the device, when it signed in and was last used, and\nwhether the request came in on it.",
+        "properties": {
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_current": {
+            "title": "Is Current",
+            "type": "boolean"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "title": "Last Used At",
+            "type": "string"
+          },
+          "signed_in_at": {
+            "format": "date-time",
+            "title": "Signed In At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "device",
+          "signed_in_at",
+          "last_used_at",
+          "is_current"
+        ],
+        "title": "OwnSessionResponse",
+        "type": "object"
+      },
       "PasswordChangeRefused": {
         "description": "Why a password change was refused, and until when where a pause is in force.",
         "properties": {
@@ -3618,6 +3654,19 @@
         "title": "SessionResponse",
         "type": "object"
       },
+      "SessionsEndedResponse": {
+        "properties": {
+          "other_sessions_ended": {
+            "title": "Other Sessions Ended",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "other_sessions_ended"
+        ],
+        "title": "SessionsEndedResponse",
+        "type": "object"
+      },
       "SetupRefusedResponse": {
         "properties": {
           "detail": {
@@ -4867,6 +4916,74 @@
           }
         },
         "summary": "Change Own Password",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/account/sessions": {
+      "get": {
+        "description": "The person's running sessions, the one the request came in on first.",
+        "operationId": "own_sessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OwnSessionResponse"
+                  },
+                  "title": "Response Own Sessions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotSignedInResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "Own Sessions",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/account/sessions/end-others": {
+      "post": {
+        "description": "Sign out every running session of the person's but the one the request came in on.",
+        "operationId": "end_other_sessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsEndedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotSignedInResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "End Other Sessions",
         "tags": [
           "account"
         ]

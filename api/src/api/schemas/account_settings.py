@@ -51,3 +51,20 @@ class PasswordChangeRefused(BaseModel):
 
 class PasswordChangeRefusedResponse(BaseModel):
     detail: PasswordChangeRefused
+
+
+class OwnSessionResponse(BaseModel):
+    """A running session of the person's: the device, when it signed in and was last used, and
+    whether the request came in on it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    device: str
+    signed_in_at: datetime
+    last_used_at: datetime
+    is_current: bool
+
+
+class SessionsEndedResponse(BaseModel):
+    other_sessions_ended: int
