@@ -75,16 +75,19 @@ export function AccountMenu({ person }: Readonly<{ person: Person }>) {
           <StatusPill>{ROLES[person.role]}</StatusPill>
         </div>
         <DropdownMenuSeparator className="mt-0" />
+        <DropdownMenuItem>
+          <Link href="/account" className="block w-full">
+            Account settings
+          </Link>
+        </DropdownMenuItem>
         {person.role === "admin" ? (
-          <>
-            <DropdownMenuItem>
-              <Link href="/admin/users" className="block w-full">
-                Users
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
+          <DropdownMenuItem>
+            <Link href="/admin/users" className="block w-full">
+              Users
+            </Link>
+          </DropdownMenuItem>
         ) : null}
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={signOut}>
           {state === "busy" ? "Signing out" : "Sign out"}
         </DropdownMenuItem>

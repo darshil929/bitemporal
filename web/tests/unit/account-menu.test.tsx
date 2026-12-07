@@ -67,8 +67,8 @@ function openMenu(role: "admin" | "member", name: string) {
 }
 
 test.each([
-  ["admin", "Admin", ["Users", "Sign out"]],
-  ["member", "Member", ["Sign out"]],
+  ["admin", "Admin", ["Account settings", "Users", "Sign out"]],
+  ["member", "Member", ["Account settings", "Sign out"]],
 ] as const)(
   "the menu names the %s signed in with their role and permitted links",
   (role, words, items) => {
@@ -81,6 +81,11 @@ test.each([
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
     ).toEqual(items);
+    expect(
+      screen
+        .getByRole("link", { name: "Account settings" })
+        .getAttribute("href"),
+    ).toBe("/account");
     if (role === "admin") {
       expect(
         screen.getByRole("link", { name: "Users" }).getAttribute("href"),
