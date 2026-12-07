@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import type { OwnAccount, OwnSession } from "@/lib/account-settings";
 
+import { AppearanceCard } from "./AppearanceCard";
 import { PasswordCard } from "./PasswordCard";
 import { ProfileCard } from "./ProfileCard";
 import { SessionsCard } from "./SessionsCard";
@@ -25,6 +26,7 @@ export function AccountSettings({ account, sessions }: AccountSettingsProps) {
       </div>
       <div className="flex flex-col gap-section">
         <SessionsCard sessions={sessions} ended={ended} onEnded={setEnded} />
+        <AppearanceCard key={account.theme} theme={account.theme} />
       </div>
     </div>
   );

@@ -331,3 +331,46 @@ test("a changed password says in the sessions card how many other sessions it en
     ),
   ).toBeTruthy();
 });
+
+test("the appearance card chooses the theme with the page switching at once", async () => {
+  document.documentElement.dataset.theme = "light";
+  fetchMock.mockResolvedValueOnce(Response.json({ ...ACCOUNT, theme: "dark" }));
+  render(await AccountPage());
+
+  const theme = within(screen.getByRole("group", { name: "Theme" }));
+  expect(
+    theme.getByRole("button", { name: "Light" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(
+    screen.getByText(
+      "Kept with the account, so it follows to another device. Light by default.",
+    ),
+  ).toBeTruthy();
+  fireEvent.click(theme.getByRole("button", { name: "Dark" }));
+
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  const request = fetchMock.mock.lastCall?.[0];
+  expect([request?.method, new URL(request?.url ?? "").pathname]).toEqual([
+    "PATCH",
+    "/api/account",
+  ]);
+  expect(await request?.json()).toEqual({ theme: "dark" });
+});
+
+test("a theme the account cannot keep is switched back on the card and the page", async () => {
+  document.documentElement.dataset.theme = "light";
+  fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  render(<AccountSettings account={ACCOUNT} sessions={SESSIONS} />);
+
+  const theme = within(screen.getByRole("group", { name: "Theme" }));
+  fireEvent.click(theme.getByRole("button", { name: "Dark" }));
+
+  await waitFor(() =>
+    expect(document.documentElement.dataset.theme).toBe("light"),
+  );
+  expect(
+    theme.getByRole("button", { name: "Light" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(refresh).not.toHaveBeenCalled();
+});

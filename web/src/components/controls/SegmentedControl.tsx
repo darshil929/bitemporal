@@ -3,16 +3,26 @@ import type { ReactNode } from "react";
 
 import { cn } from "cn";
 
-export type Segment = Readonly<{
+type SegmentBase = Readonly<{
   label: string;
-  /** The address showing this choice; the selection is carried in it. */
-  href: string;
   isSelected?: boolean;
   /** Shown but not offered. */
   isDisabled?: boolean;
   /** A mark after the label, such as the primary venue's. */
   marker?: ReactNode;
 }>;
+
+export type Segment = SegmentBase &
+  (
+    | Readonly<{
+        /** The address showing this choice; the selection is carried in it. */
+        href: string;
+      }>
+    | Readonly<{
+        /** Acts in place, for a choice no address carries, such as a setting kept elsewhere. */
+        onSelect: () => void;
+      }>
+  );
 
 type SegmentedControlProps = Readonly<{
   /** What the choice is of, read out before its options. */
@@ -34,7 +44,7 @@ export function PrimaryMark() {
 }
 
 // One choice among a few, each a link, so a choice is an address that can be shared and the page
-// stays where it is scrolled to.
+// stays where it is scrolled to; a choice no address carries is a button marked pressed.
 export function SegmentedControl({ label, segments }: SegmentedControlProps) {
   return (
     <div
@@ -53,6 +63,21 @@ export function SegmentedControl({ label, segments }: SegmentedControlProps) {
             {segment.marker ? " " : null}
             {segment.marker}
           </span>
+        ) : "onSelect" in segment ? (
+          <button
+            key={segment.label}
+            type="button"
+            aria-pressed={segment.isSelected ?? false}
+            onClick={segment.onSelect}
+            className={cn(
+              SEGMENT,
+              segment.isSelected
+                ? "border-border bg-surface text-text"
+                : "border-transparent text-text-muted",
+            )}
+          >
+            {segment.label}
+          </button>
         ) : (
           <Link
             key={segment.label}
