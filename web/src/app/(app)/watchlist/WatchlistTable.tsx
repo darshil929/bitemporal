@@ -1,0 +1,241 @@
+import { MoreHorizontal } from "lucide-react";
+import Link from "next/link";
+
+import { Tooltip } from "@/components/layout/Tooltip";
+import { AlertStatus } from "@/components/status/AlertStatus";
+import { NoteChip } from "@/components/status/NoteChip";
+import { ProvenanceChip } from "@/components/status/ProvenanceChip";
+import { DataTable, type DataTableColumn } from "@/components/tables/DataTable";
+import { Sparkline } from "@/components/tables/Sparkline";
+import { BpsCell } from "@/components/values/BpsCell";
+import { DeltaCell } from "@/components/values/DeltaCell";
+import { InstrumentCell } from "@/components/values/InstrumentCell";
+import { NullValue } from "@/components/values/NullValue";
+import { PriceCell } from "@/components/values/PriceCell";
+import { StaleValue } from "@/components/values/StaleValue";
+import { formatDeliveryShare } from "@/lib/format";
+import {
+  formatAlertRule,
+  pausedReasonText,
+  watchlistFooterSummary,
+  type WatchlistRow,
+  type WatchlistRows,
+} from "@/lib/watchlist";
+
+import { VenueChip } from "./VenueChip";
+
+function InstrumentSummary({ row }: Readonly<{ row: WatchlistRow }>) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <InstrumentCell
+        displayName={row.display_name ?? row.isin}
+        symbol={row.local_symbol ?? row.isin}
+        isin={row.isin}
+        showIsin={Boolean(row.superseded_by && row.local_symbol)}
+      />
+      {row.superseded_by ? (
+        <>
+          <NoteChip>Superseded</NoteChip>
+          <Link
+            href={`/instrument/${row.superseded_by}`}
+            aria-label={`Open successor ${row.superseded_by}`}
+            className="shrink-0 text-caption whitespace-nowrap text-accent hover:underline"
+          >
+            Successor
+          </Link>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function CloseCell({ row }: Readonly<{ row: WatchlistRow }>) {
+  if (row.close !== null && row.is_stale && row.trade_date) {
+    return <StaleValue value={row.close} isoDate={row.trade_date} />;
+  }
+  return (
+    <PriceCell value={row.close} nullReason={`No close on ${row.venue}`} />
+  );
+}
+
+function StatusCell({ row }: Readonly<{ row: WatchlistRow }>) {
+  if (!row.alert) {
+    return null;
+  }
+  if (!row.verdict) {
+    return (
+      <span className="text-caption text-text-subtle">Not yet judged</span>
+    );
+  }
+  if (row.verdict.status === "paused") {
+    return (
+      <Tooltip text={pausedReasonText(row.verdict.paused_reason)}>
+        <span tabIndex={0} className="inline-flex">
+          <AlertStatus status="paused" />
+        </span>
+      </Tooltip>
+    );
+  }
+  return <AlertStatus status={row.verdict.status} />;
+}
+
+const COLUMNS: readonly DataTableColumn<WatchlistRow>[] = [
+  {
+    key: "instrument",
+    header: "Instrument",
+    width: "21%",
+    cell: (row) => <InstrumentSummary row={row} />,
+  },
+  {
+    key: "venue",
+    header: "Venue",
+    width: "92px",
+    cell: (row) => (
+      <VenueChip
+        venue={row.venue}
+        venues={row.venues}
+        primaryVenue={row.primary_venue}
+      />
+    ),
+  },
+  {
+    key: "close",
+    header: "Close",
+    width: "136px",
+    align: "end",
+    cell: (row) => <CloseCell row={row} />,
+  },
+  {
+    key: "change",
+    header: "Change",
+    width: "84px",
+    align: "end",
+    cell: (row) => (
+      <DeltaCell
+        value={row.change_1d}
+        kind="change"
+        nullReason="No previous session to measure a change against"
+      />
+    ),
+  },
+  {
+    key: "ret1d",
+    header: "1D",
+    width: "80px",
+    align: "end",
+    cell: (row) => (
+      <DeltaCell
+        value={row.return_1d}
+        kind="return"
+        nullReason="No previous session for a 1D return"
+      />
+    ),
+  },
+  {
+    key: "ret1m",
+    header: "1M",
+    width: "80px",
+    align: "end",
+    cell: (row) => (
+      <DeltaCell
+        value={row.return_1m}
+        kind="return"
+        nullReason="Fewer than 22 sessions for a 1M return"
+      />
+    ),
+  },
+  {
+    key: "trend",
+    header: "1M trend",
+    width: "120px",
+    cell: (row) => (row.trend_1m ? <Sparkline closes={row.trend_1m} /> : null),
+  },
+  {
+    key: "delivery",
+    header: "Delivery",
+    width: "84px",
+    align: "end",
+    cell: (row) =>
+      row.delivery_pct_1d === null ? (
+        <NullValue reason={`No delivery figure on ${row.venue}`} />
+      ) : (
+        formatDeliveryShare(row.delivery_pct_1d).text
+      ),
+  },
+  {
+    key: "spread",
+    header: "Spread",
+    width: "80px",
+    align: "end",
+    cell: (row) => (
+      <BpsCell
+        value={row.venue_spread_bps}
+        isDiverging={Boolean(row.is_diverging)}
+        nullReason={
+          row.venues.length <= 1
+            ? "Listed on one venue only"
+            : "Not traded on both venues on this session"
+        }
+      />
+    ),
+  },
+  {
+    key: "rule",
+    header: "Alert",
+    cell: (row) => (
+      <span
+        className={
+          row.alert
+            ? "text-header font-normal text-text-muted"
+            : "text-header font-normal text-text-subtle"
+        }
+      >
+        {row.alert ? formatAlertRule(row.alert) : "No alert"}
+      </span>
+    ),
+  },
+  {
+    key: "status",
+    header: "Status",
+    width: "112px",
+    cell: (row) => <StatusCell row={row} />,
+  },
+  {
+    key: "menu",
+    header: "",
+    width: "40px",
+    align: "end",
+    cell: () => (
+      <MoreHorizontal
+        aria-hidden="true"
+        className="ml-auto size-4 text-text-subtle"
+      />
+    ),
+  },
+];
+
+// The twelve-column watchlist table with entry figures, sparkline, alert verdict, and sources.
+export function WatchlistTable({ data }: Readonly<{ data: WatchlistRows }>) {
+  return (
+    <DataTable
+      caption="Watchlist entries"
+      columns={COLUMNS}
+      rows={data.rows}
+      rowKey={(row) => String(row.entry_id)}
+      rowHeight={48}
+      footer={
+        <>
+          <span>
+            {watchlistFooterSummary(data.rows.length, data.triggered)}
+          </span>
+          {data.published_day ? (
+            <ProvenanceChip
+              sources={data.sources}
+              isoDate={data.published_day}
+            />
+          ) : null}
+        </>
+      }
+    />
+  );
+}
