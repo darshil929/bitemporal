@@ -24,8 +24,13 @@ const FIELDS = [
   ["again", "New password again", "new-password", undefined],
 ] as const;
 
+type PasswordCardProps = Readonly<{
+  /** Told how many other sessions the change ended. */
+  onChanged?: (otherSessionsEnded: number) => void;
+}>;
+
 // The person's password, replaced once the current one is given; the API ends their other sessions.
-export function PasswordCard() {
+export function PasswordCard({ onChanged }: PasswordCardProps) {
   const router = useRouter();
   const [errors, setErrors] = useState<Errors>({});
   const [status, setStatus] = useState<ChangeState>("idle");
@@ -49,9 +54,10 @@ export function PasswordCard() {
     const answer = await apiClient
       .POST("/account/password", { body })
       .catch(() => undefined);
-    if (answer?.response.ok) {
+    if (answer?.data) {
       formElement.reset();
       setStatus("saved");
+      onChanged?.(answer.data.other_sessions_ended);
       router.refresh();
       return;
     }
