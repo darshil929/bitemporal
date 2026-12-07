@@ -1,8 +1,14 @@
 import { PriceChart } from "@/components/charts/PriceChart";
 import { InstrumentSearch } from "@/components/controls/InstrumentSearch";
+import { Banner } from "@/components/layout/Banner";
 import { NotFound } from "@/components/layout/NotFound";
 import { PageFooter } from "@/components/layout/PageFooter";
-import { type AddressQuery, instrumentView } from "@/lib/instrument-page";
+import {
+  type AddressQuery,
+  instrumentView,
+  isSingleVenue,
+  unhandledActionNotice,
+} from "@/lib/instrument-page";
 import { requireSession } from "@/lib/page-access";
 import { serverApiClient } from "@/lib/server-api-client";
 
@@ -58,6 +64,8 @@ export default async function InstrumentPage({
   }
   const latestCompleteDay =
     market.data?.last_complete_day ?? market.data?.published_day ?? null;
+  const unhandledNotice = unhandledActionNotice(prices.data.days, actions.data);
+  const singleVenue = isSingleVenue(instrument);
   return (
     <>
       <InstrumentHeader
@@ -67,12 +75,12 @@ export default async function InstrumentPage({
       />
       <div className="flex flex-col gap-4">
         <InstrumentToolbar instrument={instrument} view={view} />
+        {unhandledNotice ? (
+          <Banner tone="flag">{unhandledNotice}</Banner>
+        ) : null}
         <div className="grid grid-cols-1 items-start gap-section xl:grid-cols-[minmax(0,1fr)_360px]">
           <PriceChart history={prices.data} actions={actions.data} />
-          <KeyFiguresCard
-            day={day.data}
-            isSingleListed={instrument.is_single_listed}
-          />
+          <KeyFiguresCard day={day.data} isSingleListed={singleVenue} />
         </div>
       </div>
       <div className="grid grid-cols-1 items-start gap-section xl:grid-cols-2">
