@@ -37,3 +37,12 @@ export function instrumentView(
 export function instrumentAddress(isin: string, view: InstrumentView): string {
   return `/instrument/${isin}?venue=${view.venue}&range=${view.range}`;
 }
+
+// The files the key figures were read from, named as the venues publish them.
+export function figureSources(venue: Venue, isSingleListed: boolean): string {
+  const read = `Prices from the ${venue} bhavcopy. Delivery from the ${venue} delivery file.`;
+  if (isSingleListed) {
+    return read;
+  }
+  return `${read} Spread against the ${venue === "NSE" ? "BSE" : "NSE"} close.`;
+}

@@ -83,7 +83,8 @@ function chartOptions(
       textColor: colours.textSubtle,
       fontSize: AXIS_FONT_SIZE,
       fontFamily,
-      attributionLogo: true,
+      // The page credits the library in its footer, without a logo on the chart.
+      attributionLogo: false,
       panes: { separatorColor: colours.border, enableResize: false },
     },
     grid: {

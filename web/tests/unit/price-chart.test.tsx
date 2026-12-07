@@ -115,7 +115,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-test("the chart draws the API's candles as given, months on its time axis, with the library's attribution", () => {
+test("the chart draws the API's candles as given, months on its time axis, without a logo on the chart", () => {
   drawChart();
 
   const [candles] = drawn.series;
@@ -140,7 +140,7 @@ test("the chart draws the API's candles as given, months on its time axis, with 
   expect(drawn.options[0]).toMatchObject({
     handleScroll: false,
     handleScale: false,
-    layout: { attributionLogo: true },
+    layout: { attributionLogo: false },
   });
   expect(screen.getByText("NSE")).toBeDefined();
 });
