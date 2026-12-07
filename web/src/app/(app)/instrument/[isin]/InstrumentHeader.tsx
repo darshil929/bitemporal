@@ -1,4 +1,5 @@
 import { Info } from "lucide-react";
+import Link from "next/link";
 import { useId } from "react";
 
 import { Tooltip } from "@/components/layout/Tooltip";
@@ -9,7 +10,12 @@ import { VenueBadge } from "@/components/status/VenueBadge";
 import { HeroFigure } from "@/components/values/HeroFigure";
 import type { components } from "@/lib/api";
 import { formatDate } from "@/lib/format";
-import { type Instrument, orderedVenues } from "@/lib/instrument-page";
+import {
+  type Instrument,
+  currentListing,
+  isSingleVenue,
+  orderedVenues,
+} from "@/lib/instrument-page";
 
 type Day = components["schemas"]["KeyFiguresResponse"];
 
@@ -39,11 +45,15 @@ export function InstrumentHeader({
 }>) {
   const headingId = useId();
   const venues = orderedVenues(instrument);
-  const open = instrument.listings.filter(
-    (listing) => listing.delisting_date === null,
+  const singleVenue = isSingleVenue(instrument);
+  const symbol = currentListing(
+    instrument.listings,
+    (listing) => listing.exchange === day.venue,
   );
-  const symbol = open.find((listing) => listing.exchange === day.venue);
-  const scripCode = open.find((listing) => listing.scrip_code)?.scrip_code;
+  const scripCode = currentListing(
+    instrument.listings,
+    (listing) => listing.scrip_code !== null,
+  )?.scrip_code;
   const type = instrument.instrument_type;
   return (
     <section
@@ -55,24 +65,38 @@ export function InstrumentHeader({
           <h1 id={headingId} className="text-title text-text">
             {instrument.display_name}
           </h1>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {venues.map((venue) => (
               <VenueBadge
                 key={venue}
                 venue={venue}
                 isPrimary={
-                  !instrument.is_single_listed &&
+                  !singleVenue &&
+                  !instrument.superseded_by &&
                   venue === instrument.primary_venue
                 }
               />
             ))}
-            {instrument.is_single_listed && venues[0] ? (
+            {instrument.superseded_by ? (
+              <StatusPill icon={Info}>Superseded by a new ISIN</StatusPill>
+            ) : singleVenue && venues[0] ? (
               <StatusPill icon={Info}>Listed at {venues[0]} only</StatusPill>
             ) : null}
           </div>
         </div>
         <p className="flex flex-wrap items-center gap-4 text-cell text-text-muted">
           <span className="font-mono text-text">{instrument.isin}</span>
+          {instrument.superseded_by ? (
+            <span>
+              Successor{" "}
+              <Link
+                href={`/instrument/${instrument.superseded_by}`}
+                className="font-mono text-accent hover:underline"
+              >
+                {instrument.superseded_by}
+              </Link>
+            </span>
+          ) : null}
           {symbol ? (
             <span className="font-mono text-text">{symbol.local_symbol}</span>
           ) : null}

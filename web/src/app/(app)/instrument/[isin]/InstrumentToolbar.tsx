@@ -9,6 +9,7 @@ import {
   type Instrument,
   type InstrumentView,
   instrumentAddress,
+  isSingleVenue,
   orderedVenues,
 } from "@/lib/instrument-page";
 
@@ -21,7 +22,7 @@ export function InstrumentToolbar({
   const { isin } = instrument;
   return (
     <div className="flex flex-wrap items-center gap-4">
-      {instrument.is_single_listed ? null : (
+      {isSingleVenue(instrument) ? null : (
         <SegmentedControl
           label="Venue"
           segments={orderedVenues(instrument).map((venue) => ({

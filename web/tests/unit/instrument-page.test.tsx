@@ -96,7 +96,7 @@ function pricesAt(venue: string, range: string) {
     first_day: "2025-07-01",
     last_day: "2025-12-31",
     venue_spread_median_bps: 1.5213999999999999,
-    days: [],
+    days: api.priceDays,
   };
 }
 
@@ -109,6 +109,7 @@ const api = vi.hoisted(() => ({
   listings: null as Listing[] | null,
   instrument: null as Partial<Instrument> | null,
   day: null as Record<string, unknown> | null,
+  priceDays: [] as { trade_date: string }[],
   lastCompleteDay: "2025-12-31" as string | null,
 }));
 
@@ -168,6 +169,7 @@ beforeEach(() =>
     listings: null,
     instrument: null,
     day: null,
+    priceDays: [],
     lastCompleteDay: "2025-12-31",
   }),
 );
@@ -460,4 +462,108 @@ test("the corporate actions card formats terms, flags unhandled rows and expands
   expect(hrefOf("BSE", "Venue")).toBe(
     `/instrument/${ISIN}?venue=BSE&range=6M&actions=all`,
   );
+});
+
+test("a superseded ISIN opens on its historical venues and links to its successor", async () => {
+  api.instrument = {
+    isin: "INE296A01024",
+    display_name: "BAJAJ FINANCE LIMITED",
+    superseded_by: "INE296A01032",
+    primary_venue: null,
+    venues: [],
+    is_single_listed: false,
+    listings: [
+      {
+        exchange: "BSE",
+        local_symbol: "BAJFINANCE",
+        scrip_code: "500034",
+        listing_date: "2024-01-01",
+        delisting_date: "2025-06-13",
+        closure_reason: "superseded",
+      },
+      {
+        exchange: "NSE",
+        local_symbol: "BAJFINANCE",
+        scrip_code: null,
+        listing_date: "2024-01-01",
+        delisting_date: "2025-06-13",
+        closure_reason: "superseded",
+      },
+    ],
+  };
+  await openPage();
+
+  expect(api.calls).toContainEqual({
+    path: "/instruments/{isin}/day",
+    query: { venue: "NSE" },
+  });
+  const header = screen.getByRole("region", { name: "BAJAJ FINANCE LIMITED" });
+  expect(header.textContent).toContain("Superseded by a new ISIN");
+  expect(header.textContent).toContain("BAJFINANCE");
+  expect(header.textContent).toContain("BSE 500034");
+  expect(
+    within(header)
+      .getByRole("link", { name: "INE296A01032" })
+      .getAttribute("href"),
+  ).toBe("/instrument/INE296A01032");
+  expect(hrefOf("BSE", "Venue")).toBe(
+    `/instrument/INE296A01024?venue=BSE&range=6M`,
+  );
+});
+
+test("a fully delisted single-venue instrument falls back to that venue without a switch", async () => {
+  api.instrument = {
+    display_name: "DELISTED CO",
+    primary_venue: null,
+    venues: [],
+    is_single_listed: false,
+    listings: [
+      {
+        exchange: "BSE",
+        local_symbol: "OLDCO",
+        scrip_code: "500999",
+        listing_date: "2024-01-01",
+        delisting_date: "2025-03-01",
+        closure_reason: "delisted",
+      },
+    ],
+  };
+  await openPage();
+
+  expect(screen.getByTestId("price-chart").textContent).toBe("BSE 6M");
+  expect(screen.queryByRole("group", { name: "Venue" })).toBeNull();
+  expect(screen.getByText("Listed at BSE only")).toBeTruthy();
+  expect(screen.getByText("Not dual-listed")).toBeTruthy();
+});
+
+test("an unhandled action inside the drawn range shows a flag banner above the chart", async () => {
+  api.priceDays = [{ trade_date: "2025-09-01" }, { trade_date: "2025-11-28" }];
+  api.actions = [
+    action("2025-10-14", "unhandled", { purpose: "Spin Off" }),
+    action("2024-02-01", "unhandled", { purpose: "Buy Back" }),
+  ];
+  await openPage();
+
+  expect(
+    screen.getByText(
+      'The action of 14 Oct 2025 reads "Spin Off" and carries no terms, so no price is adjusted for it and the move it caused is flagged rather than left unexplained.',
+    ),
+  ).toBeTruthy();
+
+  cleanup();
+  api.actions = [action("2024-02-01", "unhandled", { purpose: "Buy Back" })];
+  await openPage();
+  expect(screen.queryByText(/carries no terms/)).toBeNull();
+
+  cleanup();
+  api.actions = [
+    action("2025-10-14", "unhandled", { purpose: "Spin Off" }),
+    action("2025-09-15", "unhandled", { purpose: "Buy Back" }),
+  ];
+  await openPage();
+  expect(
+    screen.getByText(
+      '2 actions in this range carry no terms (latest: 14 Oct 2025, "Spin Off"), so no price is adjusted for them and the moves they caused are flagged rather than left unexplained.',
+    ),
+  ).toBeTruthy();
 });

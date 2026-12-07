@@ -9,6 +9,7 @@ import { formatDate } from "@/lib/format";
 export type Instrument = components["schemas"]["InstrumentResponse"];
 export type Listing = Instrument["listings"][number];
 export type CorporateAction = components["schemas"]["CorporateActionResponse"];
+export type PriceDay = components["schemas"]["PriceDayResponse"];
 export type Venue = Instrument["venues"][number];
 export type InstrumentView = Readonly<{
   venue: Venue;
@@ -25,13 +26,42 @@ const CLOSURE_WORDS = {
   merged: "Merged",
 } as const;
 
-// The venues in the order the page offers them, the primary first.
+// The venues in the order the page offers them, the primary first; where every listing is closed
+// (superseded or delisted), fall back to the venues the instrument traded at, NSE before BSE.
 export function orderedVenues(instrument: Instrument): Venue[] {
-  return [...instrument.venues].sort(
-    (a, b) =>
-      Number(b === instrument.primary_venue) -
-      Number(a === instrument.primary_venue),
-  );
+  const list =
+    instrument.venues.length > 0
+      ? [...instrument.venues]
+      : [...new Set(instrument.listings.map((listing) => listing.exchange))];
+  return list.sort((a, b) => {
+    if (instrument.primary_venue) {
+      const byPrimary =
+        Number(b === instrument.primary_venue) -
+        Number(a === instrument.primary_venue);
+      if (byPrimary !== 0) return byPrimary;
+    }
+    return Number(b === "NSE") - Number(a === "NSE");
+  });
+}
+
+export function isSingleVenue(instrument: Instrument): boolean {
+  return instrument.is_single_listed || orderedVenues(instrument).length === 1;
+}
+
+// The open listing for a venue (or scrip code), falling back to the newest closed stretch when
+// every stretch is closed.
+export function currentListing(
+  listings: readonly Listing[],
+  predicate: (listing: Listing) => boolean,
+): Listing | undefined {
+  const matching = listings.filter(predicate);
+  const open = matching.find((listing) => listing.delisting_date === null);
+  if (open) return open;
+  return [...matching].sort((a, b) =>
+    (b.delisting_date ?? b.listing_date).localeCompare(
+      a.delisting_date ?? a.listing_date,
+    ),
+  )[0];
 }
 
 // The venue, range and action list choice the address names, falling back to defaults.
@@ -98,4 +128,31 @@ export function actionsThrough(
       a.action_type.localeCompare(b.action_type) ||
       a.qualifier.localeCompare(b.qualifier),
   );
+}
+
+// Banner wording when one or more unhandled corporate actions fall inside the drawn chart range.
+export function unhandledActionNotice(
+  days: readonly PriceDay[],
+  actions: readonly CorporateAction[],
+): string | null {
+  if (days.length === 0) return null;
+  const first = days[0].trade_date;
+  const last = days[days.length - 1].trade_date;
+  const unhandled = actions
+    .filter(
+      (action) =>
+        action.action_type === "unhandled" &&
+        action.ex_date >= first &&
+        action.ex_date <= last,
+    )
+    .sort((a, b) => b.ex_date.localeCompare(a.ex_date));
+  if (unhandled.length === 0) return null;
+  const newest = unhandled[0];
+  const day = formatDate(newest.ex_date);
+  if (unhandled.length === 1) {
+    const reads = newest.purpose ? ` reads "${newest.purpose}" and` : "";
+    return `The action of ${day}${reads} carries no terms, so no price is adjusted for it and the move it caused is flagged rather than left unexplained.`;
+  }
+  const latest = newest.purpose ? `${day}, "${newest.purpose}"` : day;
+  return `${unhandled.length} actions in this range carry no terms (latest: ${latest}), so no price is adjusted for them and the moves they caused are flagged rather than left unexplained.`;
 }
