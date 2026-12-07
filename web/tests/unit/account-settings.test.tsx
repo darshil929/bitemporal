@@ -4,9 +4,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { AccountSettings } from "@/app/(app)/account/AccountSettings";
 import AccountPage from "@/app/(app)/account/page";
 import { PasswordCard } from "@/app/(app)/account/PasswordCard";
 import { ProfileCard } from "@/app/(app)/account/ProfileCard";
@@ -39,13 +41,41 @@ const ACCOUNT = {
   theme: "light",
 } as const;
 
+const SESSIONS = [
+  {
+    id: 31,
+    device: "Safari on macOS",
+    signed_in_at: "2026-12-07T03:32:00Z",
+    last_used_at: "2026-12-07T05:10:00Z",
+    is_current: true,
+  },
+  {
+    id: 28,
+    device: "Chrome on Windows",
+    signed_in_at: "2026-12-06T12:40:00Z",
+    last_used_at: "2026-12-06T17:25:00Z",
+    is_current: false,
+  },
+  {
+    id: 25,
+    device: "Chrome on Windows",
+    signed_in_at: "2026-12-06T09:00:00Z",
+    last_used_at: "2026-12-06T16:35:00Z",
+    is_current: false,
+  },
+];
+
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/lib/page-access", () => ({
   requireSession: async () => ({ id: 7, ...ACCOUNT }),
 }));
 vi.mock("@/lib/server-api-client", () => ({
-  serverApiClient: async () => ({ GET: async () => ({ data: ACCOUNT }) }),
+  serverApiClient: async () => ({
+    GET: async (path: string) => ({
+      data: path === "/account/sessions" ? SESSIONS : ACCOUNT,
+    }),
+  }),
 }));
 
 beforeEach(() => (fetchMock.mockReset(), refresh.mockReset()));
@@ -215,4 +245,89 @@ test("a password change the API cannot answer says so", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe(
     "The password could not be saved. Try again.",
   );
+});
+
+test("the sessions card lists each running session in India time, this device marked", async () => {
+  render(await AccountPage());
+
+  const rows = within(screen.getByRole("table")).getAllByRole("row");
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "DeviceSigned inLast used",
+    "Safari on macOSThis device7 Dec 2026, 09:027 Dec 2026, 10:40",
+    "Chrome on Windows6 Dec 2026, 18:106 Dec 2026, 22:55",
+    "Chrome on Windows6 Dec 2026, 14:306 Dec 2026, 22:05",
+  ]);
+  expect(screen.getByText("Times in India time.")).toBeTruthy();
+});
+
+test("with this device alone, signing out other sessions is not offered", () => {
+  render(<AccountSettings account={ACCOUNT} sessions={SESSIONS.slice(0, 1)} />);
+
+  const button = screen.getByRole("button", {
+    name: "Sign out other sessions",
+  });
+  expect(button.hasAttribute("disabled")).toBe(true);
+});
+
+test("signing out the other sessions asks first, naming each device, then says how many ended", async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({ other_sessions_ended: 2 }));
+  render(<AccountSettings account={ACCOUNT} sessions={SESSIONS} />);
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Sign out other sessions" }),
+  );
+  const dialog = screen.getByRole("dialog");
+  expect(
+    within(dialog)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Chrome on Windows is signed out", "This device stays signed in"]);
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Sign out other sessions" }),
+  );
+
+  expect(
+    await screen.findByText(
+      "2 other sessions signed out. This device stays signed in.",
+    ),
+  ).toBeTruthy();
+  const request = fetchMock.mock.lastCall?.[0];
+  expect([request?.method, new URL(request?.url ?? "").pathname]).toEqual([
+    "POST",
+    "/api/account/sessions/end-others",
+  ]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+test("a sign-out the API cannot answer keeps the dialog open, saying so", async () => {
+  fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  render(<AccountSettings account={ACCOUNT} sessions={SESSIONS} />);
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Sign out other sessions" }),
+  );
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Sign out other sessions" }),
+  );
+
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    "Sign-out is unavailable. Try again.",
+  );
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+test("a changed password says in the sessions card how many other sessions it ended", async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({ other_sessions_ended: 1 }));
+  render(<AccountSettings account={ACCOUNT} sessions={SESSIONS} />);
+
+  typePasswords("the current one, long enough", "a new passphrase here");
+
+  expect(
+    await screen.findByText(
+      "1 other session signed out. This device stays signed in.",
+    ),
+  ).toBeTruthy();
 });
