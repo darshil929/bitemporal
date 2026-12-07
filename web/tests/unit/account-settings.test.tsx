@@ -8,6 +8,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import AccountPage from "@/app/(app)/account/page";
+import { PasswordCard } from "@/app/(app)/account/PasswordCard";
 import { ProfileCard } from "@/app/(app)/account/ProfileCard";
 
 // The client takes fetch and Request when created, so both are replaced before it loads; the test
@@ -54,7 +55,14 @@ function field(label: string): HTMLInputElement {
   return screen.getByLabelText(label);
 }
 
-test("the page shows the person's name beside the username and role an admin changes", async () => {
+function typePasswords(current: string, next: string, again = next) {
+  fireEvent.change(field("Current password"), { target: { value: current } });
+  fireEvent.change(field("New password"), { target: { value: next } });
+  fireEvent.change(field("New password again"), { target: { value: again } });
+  fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+}
+
+test("the page shows the person's name beside the username and role an admin changes, and the password form", async () => {
   render(await AccountPage());
 
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Account");
@@ -70,6 +78,12 @@ test("the page shows the person's name beside the username and role an admin cha
   expect(screen.getAllByText("Changed by an admin")).toHaveLength(2);
   expect(
     screen.getByText("Shown in the account menu and the audit log"),
+  ).toBeTruthy();
+  expect(field("Current password").type).toBe("password");
+  expect(
+    screen.getByText(
+      "Changing the password signs out every other session and keeps this one.",
+    ),
   ).toBeTruthy();
 });
 
@@ -113,4 +127,92 @@ test("a display name the API cannot save says so", async () => {
     "The display name could not be saved. Try again.",
   );
   expect(refresh).not.toHaveBeenCalled();
+});
+
+test("new passwords that differ are refused without a request", () => {
+  render(<PasswordCard />);
+
+  typePasswords(
+    "the current one, long enough",
+    "a new passphrase here",
+    "a new passphrase hers",
+  );
+
+  expect(screen.getByText("The two passwords differ")).toBeTruthy();
+  expect(field("New password again").getAttribute("aria-invalid")).toBe("true");
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test.each([
+  [
+    "wrong_password",
+    null,
+    "Current password",
+    "The current password is not right",
+  ],
+  [
+    "paused",
+    "2026-12-07T05:01:00Z",
+    "Current password",
+    "Too many attempts. Password changes and sign-in are paused until 7 Dec 2026, 10:31.",
+  ],
+  ["too_short", null, "New password", "At least 15 characters"],
+  [
+    "contains_a_name",
+    null,
+    "New password",
+    "The password may not contain the username, the display name or Bitemporal",
+  ],
+])(
+  "a refusal for %s is said under the field it concerns",
+  async (reason, pausedUntil, label, words) => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { detail: { reason, paused_until: pausedUntil } },
+        { status: 422 },
+      ),
+    );
+    render(<PasswordCard />);
+
+    typePasswords("the current one, long enough", "a new passphrase here");
+
+    await waitFor(() =>
+      expect(field(label).getAttribute("aria-invalid")).toBe("true"),
+    );
+    const message = field(label).getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(message)?.textContent).toBe(words);
+    expect(refresh).not.toHaveBeenCalled();
+  },
+);
+
+test("a changed password empties the form, is marked Saved, and the page refreshed", async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({ other_sessions_ended: 2 }));
+  render(<PasswordCard />);
+
+  typePasswords("the current one, long enough", "a new passphrase here");
+
+  await waitFor(() => expect(screen.getByText("Saved")).toBeTruthy());
+  const request = fetchMock.mock.lastCall?.[0];
+  expect(new URL(request?.url ?? "").pathname).toBe("/api/account/password");
+  expect(await request?.json()).toEqual({
+    current_password: "the current one, long enough",
+    new_password: "a new passphrase here",
+  });
+  expect(
+    ["Current password", "New password", "New password again"].map(
+      (label) => field(label).value,
+    ),
+  ).toEqual(["", "", ""]);
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+test("a password change the API cannot answer says so", async () => {
+  fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  render(<PasswordCard />);
+
+  typePasswords("the current one, long enough", "a new passphrase here");
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The password could not be saved. Try again.",
+  );
 });
