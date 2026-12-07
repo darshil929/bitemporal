@@ -5,6 +5,7 @@ import {
   formatDateTime,
   formatDayRange,
   formatShortDate,
+  formatShortDateTime,
   formatWeekday,
 } from "@/lib/format";
 
@@ -227,6 +228,37 @@ export function factRows(
     default:
       return [...venues, lastSync, running, ...neverAsked, NEXT_SYNC];
   }
+}
+
+export type BannerNotice = Readonly<{ text: string; linkLabel: string }>;
+
+/** Banner copy beside market figures when the last sync failed or figures are stale. */
+export function bannerNotice(status: DataStatus): BannerNotice | null {
+  if (status.state !== "failed" && status.state !== "stale") {
+    return null;
+  }
+  const lead = status.published_day
+    ? `Figures are for ${formatDate(status.published_day)}.`
+    : "No figures yet.";
+  if (status.state === "stale") {
+    const missing = status.stale_since
+      ? `${formatWeekday(status.stale_since)} has no figures, and its morning sync time has passed.`
+      : "The morning sync time has passed without new figures.";
+    return { text: `${lead} ${missing}`, linkLabel: "Open data status" };
+  }
+  const run = status.last_run;
+  if (!run) {
+    return { text: `${lead} The last sync failed.`, linkLabel: "Open the run" };
+  }
+  const syncDay = formatShortDateTime(run.ended_at).split(", ")[0];
+  const detail = failureText(run);
+  const reason = detail
+    ? `: ${detail.charAt(0).toLowerCase()}${detail.slice(1)}`
+    : "";
+  return {
+    text: `${lead} The sync of ${syncDay} failed${reason}.`,
+    linkLabel: "Open the run",
+  };
 }
 
 /** The data status page's facts behind the day the pages show. */
