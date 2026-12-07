@@ -1,4 +1,4 @@
-"""A person's own account: their display name, theme and password, and no one else's."""
+"""A person's own account: their display name, theme, password and sessions, and no one else's."""
 
 import base64
 import hashlib
@@ -24,10 +24,11 @@ READER = {"username": "reader", "display_name": "Reader", "role": "member", "the
 COOKIE = "__Host-bitemporal_session"
 PASSWORD = "a long passphrase of five words"
 NEW_PASSWORD = "another passphrase, six words long"
-# Another session of the first member's, started and last used the given time ago.
+FIREFOX = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0"
+# Another session of an account's, started and last used the given time ago.
 SESSION = (
-    "insert into app_session (owner_id, token_hash, created_at, last_seen_at)"
-    " select id, %s, now() - %s, now() - %s from app_user where username = 'reader'"
+    "insert into app_session (owner_id, token_hash, created_at, last_seen_at, user_agent_summary)"
+    " select id, %s, now() - %s, now() - %s, %s from app_user where username = %s"
 )
 
 
@@ -113,9 +114,15 @@ def as_owner(dsn: str, statement: str, values: tuple[Any, ...] = ()) -> None:
         owner.execute(statement, values)
 
 
-def another_session(dsn: str, started: timedelta, seen: timedelta) -> dict[str, str]:
+def another_session(
+    dsn: str,
+    started: timedelta,
+    seen: timedelta,
+    agent: str | None = None,
+    username: str = "reader",
+) -> dict[str, str]:
     token = secrets.token_bytes(32)
-    as_owner(dsn, SESSION, (hashlib.sha256(token).digest(), started, seen))
+    as_owner(dsn, SESSION, (hashlib.sha256(token).digest(), started, seen, agent, username))
     return {"Cookie": f"{COOKIE}={base64.urlsafe_b64encode(token).rstrip(b'=').decode()}"}
 
 
@@ -195,3 +202,58 @@ async def test_a_new_password_the_rule_refuses_counts_no_wrong_password(
     detail = {"reason": reason, "paused_until": None}
     assert (refused.status_code, refused.json()) == (422, {"detail": detail})
     assert stored(postgres_dsn).failed_sign_ins == 0
+
+
+async def test_a_person_lists_their_own_running_sessions_this_one_first(
+    api: httpx.AsyncClient,
+    reader: dict[str, str],
+    other_member_headers: dict[str, str],
+    postgres_dsn: str,
+) -> None:
+    another_session(postgres_dsn, timedelta(hours=2), timedelta(minutes=5), FIREFOX)
+    another_session(postgres_dsn, timedelta(hours=5), timedelta(hours=3), FIREFOX)
+    another_session(postgres_dsn, timedelta(hours=13), timedelta(minutes=1), FIREFOX)
+    signed_out = another_session(postgres_dsn, timedelta(hours=1), timedelta(minutes=1), FIREFOX)
+    await api.post("/auth/sign-out", headers=signed_out | SAME_ORIGIN)
+
+    listed = await api.get("/account/sessions", headers=reader)
+    other = await api.get("/account/sessions", headers=other_member_headers)
+
+    sessions = listed.json()
+    assert listed.status_code == 200
+    assert [(session["device"], session["is_current"]) for session in sessions] == [
+        ("Unknown browser", True),
+        ("Firefox on Windows", False),
+    ]
+    assert sessions[1]["signed_in_at"] < sessions[1]["last_used_at"]
+    assert [session["is_current"] for session in other.json()] == [True]
+
+
+async def test_an_admin_lists_their_own_sessions_alone(
+    api: httpx.AsyncClient, admin_headers: dict[str, str], reader: dict[str, str]
+) -> None:
+    listed = await api.get("/account/sessions", headers=admin_headers)
+
+    assert [session["is_current"] for session in listed.json()] == [True]
+
+
+async def test_ending_the_other_sessions_keeps_this_one_and_another_person_s(
+    api: httpx.AsyncClient,
+    reader: dict[str, str],
+    other_member_headers: dict[str, str],
+    postgres_dsn: str,
+) -> None:
+    running = another_session(postgres_dsn, timedelta(hours=1), timedelta(minutes=5), FIREFOX)
+    lapsed = another_session(postgres_dsn, timedelta(hours=5), timedelta(hours=3), FIREFOX)
+
+    ended = await api.post("/account/sessions/end-others", headers=reader)
+    listed = await api.get("/account/sessions", headers=reader)
+    elsewhere = await api.get("/session", headers=running)
+    idle = await api.get("/session", headers=lapsed)
+    other = await api.get("/session", headers=other_member_headers)
+
+    assert (ended.status_code, ended.json()) == (200, {"other_sessions_ended": 1})
+    assert [session["is_current"] for session in listed.json()] == [True]
+    assert elsewhere.json()["detail"]["reason"] == "signed_out_elsewhere"
+    assert idle.json()["detail"]["reason"] == "idle"
+    assert other.status_code == 200

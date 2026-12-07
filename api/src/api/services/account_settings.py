@@ -1,4 +1,4 @@
-"""A person's own account: the display name and theme they choose, and their password."""
+"""A person's own account: the display name and theme they choose, their password and sessions."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db.database import Database
+from api.services.device_names import device_name
 from api.services.passwords import PasswordProblem, hash_password, password_problem, verify
 from api.services.sessions import Role, SignedInUser
 from api.services.sign_in import CANDIDATE, CLEAR_FAILURES, record_wrong_password, running_pause
@@ -31,15 +32,27 @@ CHOOSE_THEME = text(
     " on conflict (owner_id) do update set theme = excluded.theme, updated_at = now()"
 )
 NEW_PASSWORD = text("update app_user set password_hash = :hash where id = :id")
-# A session past its idle or maximum limit is recorded as ended only once its cookie returns, so
-# only the other sessions still within both are running.
+# A session past its idle or maximum limit is recorded as ended only once its cookie returns, so a
+# running session is one still within both.
+RUNNING = (
+    "sessions.ended_at is null"
+    " and sessions.last_seen_at + make_interval(mins => settings.session_idle_minutes) > now()"
+    " and sessions.created_at + make_interval(hours => settings.session_max_hours) > now()"
+)
 END_OTHER_SESSIONS = text(
     "update app_session as sessions set ended_at = now(), ended_reason = 'signed_out_elsewhere'"
     " from app_setting as settings"
-    " where sessions.owner_id = :owner and sessions.id <> :current and sessions.ended_at is null"
-    " and sessions.last_seen_at + make_interval(mins => settings.session_idle_minutes) > now()"
-    " and sessions.created_at + make_interval(hours => settings.session_max_hours) > now()"
+    f" where sessions.owner_id = :owner and sessions.id <> :current and {RUNNING}"
     " returning sessions.id"
+)
+# The session the request came in on first, then the most recently used. Row security lets an admin
+# read every session, so the person is named.
+SESSIONS = text(
+    "select sessions.id, sessions.user_agent_summary, sessions.created_at, sessions.last_seen_at,"
+    " sessions.id = :current as is_current"
+    " from app_session as sessions cross join app_setting as settings"
+    f" where sessions.owner_id = :owner and {RUNNING}"
+    " order by is_current desc, sessions.last_seen_at desc, sessions.id desc"
 )
 
 
@@ -49,6 +62,15 @@ class Account:
     display_name: str
     role: Role
     theme: Theme
+
+
+@dataclass(frozen=True)
+class OwnSession:
+    id: int
+    device: str
+    signed_in_at: datetime
+    last_used_at: datetime
+    is_current: bool
 
 
 @dataclass
@@ -101,5 +123,32 @@ async def change_own_password(
     async with database.transaction(user.id) as transaction:
         await transaction.execute(CLEAR_FAILURES, {"id": user.id})
         await transaction.execute(NEW_PASSWORD, {"id": user.id, "hash": hashed})
-        values = {"owner": user.id, "current": user.session_id}
-        return len((await transaction.execute(END_OTHER_SESSIONS, values)).all())
+        return await _end_other_sessions(transaction, user)
+
+
+async def _end_other_sessions(transaction: AsyncSession, user: SignedInUser) -> int:
+    values = {"owner": user.id, "current": user.session_id}
+    return len((await transaction.execute(END_OTHER_SESSIONS, values)).all())
+
+
+async def own_sessions(database: Database, user: SignedInUser) -> tuple[OwnSession, ...]:
+    """The person's running sessions, the one the request came in on first."""
+    values = {"owner": user.id, "current": user.session_id}
+    async with database.transaction(user.id) as transaction:
+        found = (await transaction.execute(SESSIONS, values)).all()
+    return tuple(
+        OwnSession(
+            session.id,
+            device_name(session.user_agent_summary),
+            session.created_at,
+            session.last_seen_at,
+            session.is_current,
+        )
+        for session in found
+    )
+
+
+async def end_other_sessions(database: Database, user: SignedInUser) -> int:
+    """End the person's other running sessions, keeping this one; the count ended."""
+    async with database.transaction(user.id) as transaction:
+        return await _end_other_sessions(transaction, user)

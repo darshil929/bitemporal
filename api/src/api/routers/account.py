@@ -6,10 +6,12 @@ from api.dependencies import DatabaseDependency, SignedInDependency
 from api.schemas.account_settings import (
     OwnAccountChangeRequest,
     OwnAccountResponse,
+    OwnSessionResponse,
     PasswordChangedResponse,
     PasswordChangeRefused,
     PasswordChangeRefusedResponse,
     PasswordChangeRequest,
+    SessionsEndedResponse,
 )
 from api.schemas.sessions import NotSignedInResponse
 from api.services import account_settings
@@ -56,3 +58,21 @@ async def change_own_password(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail.model_dump(mode="json")
         ) from refused
     return PasswordChangedResponse(other_sessions_ended=ended)
+
+
+@router.get("/sessions")
+async def own_sessions(
+    user: SignedInDependency, database: DatabaseDependency
+) -> list[OwnSessionResponse]:
+    """The person's running sessions, the one the request came in on first."""
+    found = await account_settings.own_sessions(database, user)
+    return [OwnSessionResponse.model_validate(session) for session in found]
+
+
+@router.post("/sessions/end-others")
+async def end_other_sessions(
+    user: SignedInDependency, database: DatabaseDependency
+) -> SessionsEndedResponse:
+    """Sign out every running session of the person's but the one the request came in on."""
+    ended = await account_settings.end_other_sessions(database, user)
+    return SessionsEndedResponse(other_sessions_ended=ended)
