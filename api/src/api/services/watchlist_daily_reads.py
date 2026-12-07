@@ -1,6 +1,7 @@
 """A watchlist's entries as the page shows them: each instrument's newest session at the entry's venue
 up to the published day, its figures that session, and its alert with the latest verdict."""
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -16,16 +17,24 @@ from api.services.price_history import number
 from api.services.watchlist_management import Alert, Entry, Watchlist, WatchlistRefused
 
 PUBLISHED = text("select trade_date from feature_release order by release_id desc limit 1")
+# The latest day before the published day complete at every venue in session.
+PREVIOUS_COMPLETE = text(
+    "select trade_date from mart_trading_days where trade_date < :day"
+    " group by trade_date having bool_and(is_complete) order by trade_date desc limit 1"
+)
 IDENTITIES = text(
     "select instruments.isin, instruments.current_isin, instruments.display_name,"
     " primary_venues.primary_venue from mart_instruments as instruments"
     " left join mart_primary_venue as primary_venues on primary_venues.isin = instruments.isin"
     " where instruments.isin = any(:isins)"
 )
-# The symbol shown is the one of the newest stretch at the entry's venue.
+# The symbol shown is the one of the newest stretch at the entry's venue, open before closed; each
+# open stretch also names a venue the instrument is listed on now.
 SYMBOLS = text(
-    "select distinct on (isin, exchange) isin, exchange, local_symbol from mart_listings"
-    " where isin = any(:isins) order by isin, exchange, listing_date desc"
+    "select distinct on (isin, exchange) isin, exchange, local_symbol,"
+    " delisting_date is null as is_open from mart_listings"
+    " where isin = any(:isins)"
+    " order by isin, exchange, delisting_date is null desc, listing_date desc"
 )
 # Each instrument's newest session at each venue, traded under its own ISIN; a replaced ISIN's bars
 # stop at the change. Bounded below, the read stays in the newest chunks of the price table; the
@@ -90,6 +99,7 @@ class WatchlistRow:
     entry_id: int
     isin: str
     venue: str
+    venues: tuple[str, ...]
     display_name: str | None
     local_symbol: str | None
     primary_venue: str | None
@@ -112,6 +122,7 @@ class WatchlistRow:
 class WatchlistRows:
     watchlist: Watchlist
     published_day: date | None
+    previous_day: date | None
     rows: tuple[WatchlistRow, ...]
     sources: tuple[Source, ...]
 
@@ -125,8 +136,10 @@ class WatchlistRows:
 @dataclass(frozen=True)
 class MarketFacts:
     published_day: date | None
+    previous_day: date | None
     identities: dict[str, Any]
     symbols: dict[tuple[str, str], str]
+    open_venues: dict[str, tuple[str, ...]]
     last_sessions: dict[tuple[str, str], date]
     venue_sessions: dict[str, date]
     closes: dict[tuple[str, str, date], Any]
@@ -143,6 +156,11 @@ def venue_day(row: Any) -> tuple[str, str, date]:
 
 async def _market_facts(transaction: AsyncSession, entries: tuple[Entry, ...]) -> MarketFacts:
     published = (await transaction.execute(PUBLISHED)).scalar_one_or_none()
+    previous_day = (
+        (await transaction.execute(PREVIOUS_COMPLETE, {"day": published})).scalar_one_or_none()
+        if published is not None
+        else None
+    )
     isins = sorted({entry.isin for entry in entries})
     identities = {row.isin: row for row in await transaction.execute(IDENTITIES, {"isins": isins})}
     currents = sorted({row.current_isin for row in identities.values()})
@@ -186,13 +204,18 @@ async def _market_facts(transaction: AsyncSession, entries: tuple[Entry, ...]) -
         row.source_id: Source(*row)
         for row in await transaction.execute(SOURCES, {"sources": names})
     }
+    symbols: dict[tuple[str, str], str] = {}
+    open_venues: defaultdict[str, list[str]] = defaultdict(list)
+    for isin, venue, symbol, is_open in await transaction.execute(SYMBOLS, {"isins": isins}):
+        symbols[(isin, venue)] = symbol
+        if is_open:
+            open_venues[isin].append(venue)
     return MarketFacts(
         published_day=published,
+        previous_day=previous_day,
         identities=identities,
-        symbols={
-            (isin, venue): symbol
-            for isin, venue, symbol in await transaction.execute(SYMBOLS, {"isins": isins})
-        },
+        symbols=symbols,
+        open_venues={isin: tuple(venues) for isin, venues in open_venues.items()},
         last_sessions=last_sessions,
         venue_sessions=dict((await transaction.execute(VENUE_SESSIONS, scope)).tuples().all()),
         closes={venue_day(row): row for row in await transaction.execute(CLOSES, on_days)},
@@ -221,6 +244,7 @@ def _row(entry: Entry, facts: MarketFacts, verdict: Verdict | None) -> Watchlist
         entry_id=entry.id,
         isin=entry.isin,
         venue=entry.venue,
+        venues=facts.open_venues.get(entry.isin, ()),
         display_name=identity.display_name if identity else None,
         local_symbol=facts.symbols.get((entry.isin, entry.venue)),
         primary_venue=identity.primary_venue if identity else None,
@@ -260,4 +284,4 @@ async def watchlist_rows(database: Database, owner: int, watchlist_id: int) -> W
         _row(entry, facts, verdicts.get(entry.alert.id) if entry.alert else None)
         for entry in watchlist.entries
     )
-    return WatchlistRows(watchlist, facts.published_day, rows, facts.sources)
+    return WatchlistRows(watchlist, facts.published_day, facts.previous_day, rows, facts.sources)

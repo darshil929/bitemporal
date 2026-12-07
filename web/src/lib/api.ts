@@ -2523,10 +2523,11 @@ export interface components {
         };
         /**
          * WatchlistRowResponse
-         * @description An entry on its venue's newest session up to the published day. Returns are fractions of
-         *     the previous close on adjusted prices, delivery a percent of the volume, the spread basis points
-         *     between the venues' closes; `is_stale` where the venue held a later session, `superseded_by` the
-         *     ISIN that took a replaced one over, `verdict` null until the alert is first judged.
+         * @description An entry on its venue's newest session up to the published day. `venues` lists the venues
+         *     the instrument is listed on now, in alphabetical order. Returns are fractions of the previous
+         *     close on adjusted prices, delivery a percent of the volume, the spread basis points between the
+         *     venues' closes; `is_stale` where the venue held a later session, `superseded_by` the ISIN that
+         *     took a replaced one over, `verdict` null until the alert is first judged.
          */
         WatchlistRowResponse: {
             alert: components["schemas"]["AlertResponse"] | null;
@@ -2564,18 +2565,23 @@ export interface components {
             venue: string;
             /** Venue Spread Bps */
             venue_spread_bps: number | null;
+            /** Venues */
+            venues: string[];
             verdict: components["schemas"]["VerdictResponse"] | null;
         };
         /**
          * WatchlistRowsResponse
-         * @description A list's entries in the order added, the day the daily features were published, how many
-         *     alerts the latest sessions triggered, and the sources the figures shown are read from.
+         * @description A list's entries in the order added, the day the daily features were published, the latest
+         *     complete trading day before it, how many alerts the latest sessions triggered, and the sources
+         *     the figures shown are read from.
          */
         WatchlistRowsResponse: {
             /** Is Default */
             is_default: boolean;
             /** Name */
             name: string;
+            /** Previous Day */
+            previous_day: string | null;
             /** Published Day */
             published_day: string | null;
             /** Rows */
