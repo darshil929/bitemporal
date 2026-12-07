@@ -89,17 +89,28 @@ async def test_each_row_reads_the_entry_s_newest_session_at_its_venue(asha: Pers
     hdfc, kp_green = listed["rows"]
     on_bse = (await asha.rows(banks))["rows"][0]
 
-    assert (listed["published_day"], listed["triggered"]) == ("2025-12-31", 0)
-    assert (hdfc["display_name"], hdfc["local_symbol"], hdfc["is_stale"]) == (
+    assert (listed["published_day"], listed["previous_day"], listed["triggered"]) == (
+        "2025-12-31",
+        "2025-12-30",
+        0,
+    )
+    assert (hdfc["display_name"], hdfc["local_symbol"], hdfc["venues"], hdfc["is_stale"]) == (
         "HDFC BANK LTD",
         "HDFCBANK",
+        ["BSE", "NSE"],
         False,
     )
     assert figures(hdfc) == ("2025-12-31", 991.2, 0.3, 0.0003, -0.01088, 64.2)
     assert figures(on_bse) == ("2025-12-31", 991.75, 1.05, 0.00106, -0.01077, 53.6)
     assert hdfc["venue_spread_bps"] == pytest.approx(5.5, abs=0.05)
-    assert (kp_green["venue"], kp_green["close"], kp_green["venue_spread_bps"]) == (
+    assert (
+        kp_green["venue"],
+        kp_green["venues"],
+        kp_green["close"],
+        kp_green["venue_spread_bps"],
+    ) == (
         "BSE",
+        ["BSE"],
         440.95,
         None,
     )
@@ -124,10 +135,16 @@ async def test_a_replaced_isin_reads_its_last_session_and_its_successor(
 
     replaced = (await asha.rows(watchlist))["rows"][1]
 
-    assert (replaced["trade_date"], replaced["is_stale"], replaced["superseded_by"]) == (
+    assert (
+        replaced["trade_date"],
+        replaced["is_stale"],
+        replaced["superseded_by"],
+        replaced["venues"],
+    ) == (
         "2025-06-13",
         True,
         BAJAJ_FINANCE,
+        [],
     )
     assert replaced["close"] is not None
     assert len(replaced["trend_1m"]) == 22
@@ -180,4 +197,9 @@ async def test_a_person_s_rows_are_invisible_to_another(asha: Person, ravi: Pers
         404,
         {"reason": "watchlist_not_found"},
     )
-    assert (empty["rows"], empty["triggered"]) == ([], 0)
+    assert (empty["published_day"], empty["previous_day"], empty["rows"], empty["triggered"]) == (
+        "2025-12-31",
+        "2025-12-30",
+        [],
+        0,
+    )

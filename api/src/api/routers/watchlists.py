@@ -190,6 +190,7 @@ async def watchlist_rows(
         name=found.watchlist.name,
         is_default=found.watchlist.is_default,
         published_day=found.published_day,
+        previous_day=found.previous_day,
         triggered=found.triggered,
         rows=[WatchlistRowResponse.model_validate(row) for row in found.rows],
         sources=[SourceResponse.model_validate(source) for source in found.sources],
