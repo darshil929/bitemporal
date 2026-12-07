@@ -1,3 +1,6 @@
+import { TriangleAlert } from "lucide-react";
+
+import { StatusPill } from "@/components/status/StatusPill";
 import { KeyFigureList } from "@/components/tables/KeyFigureList";
 import { BpsCell } from "@/components/values/BpsCell";
 import { CompactValue } from "@/components/values/CompactValue";
@@ -85,13 +88,23 @@ export function KeyFiguresCard({
       ),
     },
   ];
+  const dateLabel = day.trade_date
+    ? `${day.venue}, ${formatDate(day.trade_date)}`
+    : day.venue;
+  const caption =
+    day.is_day_complete === false ? (
+      <span className="inline-flex items-center gap-1.5">
+        {dateLabel}
+        <StatusPill tone="flag" icon={TriangleAlert}>
+          Partial
+        </StatusPill>
+      </span>
+    ) : (
+      dateLabel
+    );
   return (
     <KeyFigureList
-      caption={
-        day.trade_date
-          ? `${day.venue}, ${formatDate(day.trade_date)}`
-          : day.venue
-      }
+      caption={caption}
       figures={figures}
       sources={figureSources(day.venue, isSingleListed)}
     />

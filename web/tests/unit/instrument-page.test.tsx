@@ -1,6 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import InstrumentLoading from "@/app/(app)/instrument/[isin]/loading";
 import InstrumentPage from "@/app/(app)/instrument/[isin]/page";
 
 import type {
@@ -106,13 +107,14 @@ const api = vi.hoisted(() => ({
   found: true,
   actions: [] as CorporateAction[],
   listings: null as Listing[] | null,
+  instrument: null as Partial<Instrument> | null,
+  day: null as Record<string, unknown> | null,
+  lastCompleteDay: "2025-12-31" as string | null,
 }));
 
 vi.mock("@/lib/page-access", () => ({ requireSession: async () => ({}) }));
-vi.mock("next/navigation", () => ({
-  notFound: () => {
-    throw new Error("not found");
-  },
+vi.mock("@/components/controls/InstrumentSearch", () => ({
+  InstrumentSearch: () => <input aria-label="Search instruments" />,
 }));
 vi.mock("@/components/charts/PriceChart", () => ({
   PriceChart: ({ history }: { history: { venue: string; range: string } }) => (
@@ -134,22 +136,40 @@ vi.mock("@/lib/server-api-client", () => ({
         };
       }
       const venue = query?.venue ?? "";
-      const data = path.endsWith("/day")
-        ? dayAt(venue)
-        : path.endsWith("/prices")
-          ? pricesAt(venue, query?.range ?? "")
-          : path.endsWith("/actions")
-            ? api.actions
-            : api.listings
-              ? { ...INSTRUMENT, listings: api.listings }
-              : INSTRUMENT;
+      const data =
+        path === "/market/day"
+          ? {
+              published_day: api.lastCompleteDay,
+              published_at: null,
+              last_complete_day: api.lastCompleteDay,
+              venues: [],
+            }
+          : path.endsWith("/day")
+            ? { ...dayAt(venue), ...api.day }
+            : path.endsWith("/prices")
+              ? pricesAt(venue, query?.range ?? "")
+              : path.endsWith("/actions")
+                ? api.actions
+                : {
+                    ...INSTRUMENT,
+                    ...api.instrument,
+                    ...(api.listings ? { listings: api.listings } : {}),
+                  };
       return { data, response: new Response(null, { status: 200 }) };
     },
   }),
 }));
 
 beforeEach(() =>
-  Object.assign(api, { calls: [], found: true, actions: [], listings: null }),
+  Object.assign(api, {
+    calls: [],
+    found: true,
+    actions: [],
+    listings: null,
+    instrument: null,
+    day: null,
+    lastCompleteDay: "2025-12-31",
+  }),
 );
 afterEach(cleanup);
 
@@ -248,10 +268,71 @@ test("the footer credits the chart library in plain text, linking nowhere outsid
   ).toEqual([]);
 });
 
-test("an ISIN the API does not hold answers not found", async () => {
+test("an unknown ISIN names the address and offers instrument search", async () => {
   api.found = false;
+  await openPage();
 
-  await expect(openPage()).rejects.toThrow("not found");
+  expect(
+    screen.getByRole("heading", { name: `No instrument with ISIN ${ISIN}` }),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(/A split or consolidation issues a new ISIN/),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("textbox", { name: "Search instruments" }),
+  ).toBeTruthy();
+});
+
+test("the loading view renders a status skeleton shaped like the page", () => {
+  render(<InstrumentLoading />);
+
+  expect(screen.getByRole("status").textContent).toContain(
+    "Loading instrument",
+  );
+});
+
+test("a single-listed instrument marks its sole venue and hides the venue switch", async () => {
+  api.instrument = {
+    display_name: "SPICEJET LTD.",
+    primary_venue: "BSE",
+    venues: ["BSE"],
+    is_single_listed: true,
+    listings: [INSTRUMENT.listings[0]],
+  };
+  await openPage();
+
+  const header = screen.getByRole("region", { name: "SPICEJET LTD." });
+  expect(header.textContent).toContain("BSEListed at BSE only");
+  expect(header.textContent).not.toContain("Primary");
+  expect(screen.queryByRole("group", { name: "Venue" })).toBeNull();
+  expect(screen.getByText("Not dual-listed")).toBeTruthy();
+});
+
+test("a stale day shows how many trading days it is behind the latest complete day", async () => {
+  api.day = {
+    trade_date: "2025-12-30",
+    is_stale: true,
+    trading_days_behind: 1,
+    is_day_complete: true,
+  };
+  await openPage();
+
+  const header = screen.getByRole("region", { name: "HDFC BANK LTD" });
+  expect(header.textContent).toContain("30 Dec 2025, one trading day behind");
+  expect(header.textContent).toContain("Latest complete day 31 Dec 2025");
+  expect(header.textContent).not.toContain("NSE complete");
+});
+
+test("a partial session flags both the header and the key figures caption", async () => {
+  api.day = { is_day_complete: false };
+  await openPage();
+
+  const header = screen.getByRole("region", { name: "HDFC BANK LTD" });
+  expect(within(header).getByText("NSE partial")).toBeTruthy();
+  const figures = screen
+    .getByRole("heading", { name: "Key figures" })
+    .closest("section") as HTMLElement;
+  expect(within(figures).getByText("Partial")).toBeTruthy();
 });
 
 test("the listings card shows each stretch and explains closed ones", async () => {

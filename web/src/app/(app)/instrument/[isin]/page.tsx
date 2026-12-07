@@ -1,6 +1,6 @@
-import { notFound } from "next/navigation";
-
 import { PriceChart } from "@/components/charts/PriceChart";
+import { InstrumentSearch } from "@/components/controls/InstrumentSearch";
+import { NotFound } from "@/components/layout/NotFound";
 import { PageFooter } from "@/components/layout/PageFooter";
 import { type AddressQuery, instrumentView } from "@/lib/instrument-page";
 import { requireSession } from "@/lib/page-access";
@@ -30,13 +30,20 @@ export default async function InstrumentPage({
   const found = await api.GET("/instruments/{isin}", { params: { path } });
   if (!found.data) {
     if (found.response.status === 404) {
-      notFound();
+      return (
+        <div className="py-12">
+          <NotFound
+            isin={isin}
+            action={<InstrumentSearch className="w-80 border-border-strong" />}
+          />
+        </div>
+      );
     }
     throw new Error(`The instrument read failed with ${found.response.status}`);
   }
   const instrument = found.data;
   const view = instrumentView(instrument, query);
-  const [day, prices, actions] = await Promise.all([
+  const [day, prices, actions, market] = await Promise.all([
     api.GET("/instruments/{isin}/day", {
       params: { path, query: { venue: view.venue } },
     }),
@@ -44,13 +51,20 @@ export default async function InstrumentPage({
       params: { path, query: { venue: view.venue, range: view.range } },
     }),
     api.GET("/instruments/{isin}/actions", { params: { path } }),
+    api.GET("/market/day"),
   ]);
   if (!day.data || !prices.data || !actions.data) {
     throw new Error("The instrument's figures could not be read");
   }
+  const latestCompleteDay =
+    market.data?.last_complete_day ?? market.data?.published_day ?? null;
   return (
     <>
-      <InstrumentHeader instrument={instrument} day={day.data} />
+      <InstrumentHeader
+        instrument={instrument}
+        day={day.data}
+        latestCompleteDay={latestCompleteDay}
+      />
       <div className="flex flex-col gap-4">
         <InstrumentToolbar instrument={instrument} view={view} />
         <div className="grid grid-cols-1 items-start gap-section xl:grid-cols-[minmax(0,1fr)_360px]">

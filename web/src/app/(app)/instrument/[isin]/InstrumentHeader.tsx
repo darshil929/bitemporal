@@ -1,6 +1,10 @@
+import { Info } from "lucide-react";
 import { useId } from "react";
 
+import { Tooltip } from "@/components/layout/Tooltip";
 import { DayCompleteness } from "@/components/status/DayCompleteness";
+import { StalePill } from "@/components/status/StalePill";
+import { StatusPill } from "@/components/status/StatusPill";
 import { VenueBadge } from "@/components/status/VenueBadge";
 import { HeroFigure } from "@/components/values/HeroFigure";
 import type { components } from "@/lib/api";
@@ -9,13 +13,32 @@ import { type Instrument, orderedVenues } from "@/lib/instrument-page";
 
 type Day = components["schemas"]["KeyFiguresResponse"];
 
+const PARTIAL_DAY_NOTE =
+  "This session did not pass every check. Downstream figures wait for a complete day.";
+
+function PartialDay({ venue }: Readonly<{ venue: string }>) {
+  return (
+    <Tooltip text={PARTIAL_DAY_NOTE}>
+      <span tabIndex={0} className="inline-flex">
+        <DayCompleteness venue={venue} isComplete={false} />
+      </span>
+    </Tooltip>
+  );
+}
+
 // The instrument's names and venues beside its close as traded, the day the close is from and that
 // day's checks at the venue shown.
 export function InstrumentHeader({
   instrument,
   day,
-}: Readonly<{ instrument: Instrument; day: Day }>) {
+  latestCompleteDay = null,
+}: Readonly<{
+  instrument: Instrument;
+  day: Day;
+  latestCompleteDay?: string | null;
+}>) {
   const headingId = useId();
+  const venues = orderedVenues(instrument);
   const open = instrument.listings.filter(
     (listing) => listing.delisting_date === null,
   );
@@ -33,13 +56,19 @@ export function InstrumentHeader({
             {instrument.display_name}
           </h1>
           <div className="flex items-center gap-1.5">
-            {orderedVenues(instrument).map((venue) => (
+            {venues.map((venue) => (
               <VenueBadge
                 key={venue}
                 venue={venue}
-                isPrimary={venue === instrument.primary_venue}
+                isPrimary={
+                  !instrument.is_single_listed &&
+                  venue === instrument.primary_venue
+                }
               />
             ))}
+            {instrument.is_single_listed && venues[0] ? (
+              <StatusPill icon={Info}>Listed at {venues[0]} only</StatusPill>
+            ) : null}
           </div>
         </div>
         <p className="flex flex-wrap items-center gap-4 text-cell text-text-muted">
@@ -62,17 +91,35 @@ export function InstrumentHeader({
           returnFraction={day.return_1d}
           nullReason={`No trade at ${day.venue}`}
         />
-        <div className="flex items-center gap-2">
-          {day.trade_date ? (
-            <span className="text-caption text-text-subtle">
-              {day.venue} close, {formatDate(day.trade_date)}
-            </span>
-          ) : null}
-          {day.is_day_complete === null ? null : (
-            <DayCompleteness
-              venue={day.venue}
-              isComplete={day.is_day_complete}
-            />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {day.is_stale && day.trade_date ? (
+            <>
+              <StalePill
+                isoDate={day.trade_date}
+                tradingDaysBehind={day.trading_days_behind ?? undefined}
+              />
+              {latestCompleteDay ? (
+                <span className="text-caption text-text-subtle">
+                  Latest complete day {formatDate(latestCompleteDay)}
+                </span>
+              ) : null}
+              {day.is_day_complete === false ? (
+                <PartialDay venue={day.venue} />
+              ) : null}
+            </>
+          ) : (
+            <>
+              {day.trade_date ? (
+                <span className="text-caption text-text-subtle">
+                  {day.venue} close, {formatDate(day.trade_date)}
+                </span>
+              ) : null}
+              {day.is_day_complete === false ? (
+                <PartialDay venue={day.venue} />
+              ) : day.is_day_complete === true ? (
+                <DayCompleteness venue={day.venue} isComplete />
+              ) : null}
+            </>
           )}
         </div>
       </div>
