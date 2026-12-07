@@ -2,6 +2,11 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { type Time, TickMarkType } from "lightweight-charts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import {
+  actionLegendKinds,
+  chartActionMarkers,
+  placeActionMarkers,
+} from "@/components/charts/action-markers";
 import { actionsAdjusting } from "@/components/charts/CrosshairCard";
 import { PriceChart } from "@/components/charts/PriceChart";
 import { spreadAxisTop } from "@/components/charts/spread-area";
@@ -15,6 +20,8 @@ const drawn = vi.hoisted(() => ({
   options: [] as Record<string, unknown>[],
   series: [] as { options: Record<string, unknown>[]; data: unknown[] }[],
   priceLines: [] as Record<string, unknown>[],
+  plotWidth: 600,
+  coordinates: {} as Record<string, number>,
   onCrosshair: (() => {}) as (event: {
     logical?: number;
     point?: { x: number; y: number };
@@ -46,7 +53,13 @@ vi.mock("lightweight-charts", async (actual) => {
         addCustomSeries: (_view: unknown, options: Record<string, unknown>) =>
           series(options),
         panes: () => drawn.series.map(() => ({ setStretchFactor: () => {} })),
-        timeScale: () => ({ fitContent: () => {} }),
+        timeScale: () => ({
+          fitContent: () => {},
+          width: () => drawn.plotWidth,
+          timeToCoordinate: (time: string) => drawn.coordinates[time] ?? 120,
+          subscribeSizeChange: () => {},
+          unsubscribeSizeChange: () => {},
+        }),
         subscribeCrosshairMove: (handler: typeof drawn.onCrosshair) =>
           (drawn.onCrosshair = handler),
         applyOptions: (next: Record<string, unknown>) =>
@@ -89,6 +102,7 @@ const DAYS = [
 function drawChart(
   days: components["schemas"]["PriceDayResponse"][] = DAYS,
   spreadMedian: number | null = null,
+  actions: readonly components["schemas"]["CorporateActionResponse"][] = [],
 ) {
   render(
     <PriceChart
@@ -101,12 +115,19 @@ function drawChart(
         days,
         venue_spread_median_bps: spreadMedian,
       }}
+      actions={actions}
     />,
   );
 }
 
 beforeEach(() => {
-  Object.assign(drawn, { options: [], series: [], priceLines: [] });
+  Object.assign(drawn, {
+    options: [],
+    series: [],
+    priceLines: [],
+    plotWidth: 600,
+    coordinates: {},
+  });
   document.documentElement.style.setProperty("--color-flag", "#9a6400");
   document.documentElement.style.setProperty("--color-flag-surface", "#fdf8ee");
   document.documentElement.style.setProperty("--color-up", "#007b55");
@@ -327,4 +348,124 @@ test.each([
   [987.5, "987.50"],
 ])("the price axis reads %d as %s", (price, shown) => {
   expect(formatPriceTick(price)).toBe(shown);
+});
+
+test("action markers keep ex-dates in range, deduplicate per day and order kinds canonically", () => {
+  const days = [
+    { ...DAYS[0], trade_date: "2025-07-24" },
+    { ...DAYS[0], trade_date: "2025-07-28" },
+    { ...DAYS[1], trade_date: "2025-08-26" },
+  ];
+  const actions: components["schemas"]["CorporateActionResponse"][] = [
+    { ...BONUS, ex_date: "2025-06-27", action_type: "dividend" },
+    { ...BONUS, ex_date: "2025-07-25", action_type: "dividend" },
+    {
+      ...BONUS,
+      ex_date: "2025-07-25",
+      action_type: "dividend",
+      qualifier: "special",
+    },
+    { ...BONUS, ex_date: "2025-08-26", action_type: "split" },
+    { ...BONUS, ex_date: "2025-08-26", action_type: "bonus" },
+    {
+      ...BONUS,
+      ex_date: "2025-08-26",
+      action_type: "unhandled",
+      purpose: "Spin Off",
+    },
+  ];
+
+  const groups = chartActionMarkers(days, actions);
+
+  expect(groups).toEqual([
+    {
+      exDate: "2025-07-25",
+      barDate: "2025-07-28",
+      types: ["dividend"],
+      hasUnhandled: false,
+    },
+    {
+      exDate: "2025-08-26",
+      barDate: "2025-08-26",
+      types: ["bonus", "split", "unhandled"],
+      hasUnhandled: true,
+    },
+  ]);
+  expect(actionLegendKinds(groups)).toEqual([
+    "dividend",
+    "bonus",
+    "split",
+    "unhandled",
+  ]);
+});
+
+test("placed markers sit side by side on shared days and stay inside the plot edges", () => {
+  const groups = [
+    {
+      exDate: "2025-07-25",
+      barDate: "2025-07-25",
+      types: ["dividend"] as const,
+      hasUnhandled: false,
+    },
+    {
+      exDate: "2025-08-26",
+      barDate: "2025-08-26",
+      types: ["bonus", "split"] as const,
+      hasUnhandled: false,
+    },
+  ];
+  const coords: Record<string, number> = {
+    "2025-07-25": 2,
+    "2025-08-26": 596,
+  };
+
+  expect(placeActionMarkers(groups, (day) => coords[day] ?? null, 600)).toEqual(
+    [
+      {
+        exDate: "2025-07-25",
+        lineX: 2,
+        hasUnhandled: false,
+        badges: [{ type: "dividend", x: 9 }],
+      },
+      {
+        exDate: "2025-08-26",
+        lineX: 596,
+        hasUnhandled: false,
+        badges: [
+          { type: "bonus", x: 571 },
+          { type: "split", x: 591 },
+        ],
+      },
+    ],
+  );
+});
+
+test("the chart draws lettered markers under the plot and lists only present kinds in the legend", async () => {
+  drawn.coordinates = { "2025-09-30": 180, "2025-10-01": 420 };
+  drawChart(DAYS, null, [
+    { ...BONUS, ex_date: "2025-09-30", action_type: "dividend" },
+    { ...BONUS, ex_date: "2025-10-01", action_type: "bonus" },
+    {
+      ...BONUS,
+      ex_date: "2025-10-01",
+      action_type: "unhandled",
+      purpose: "Spin Off",
+    },
+  ]);
+
+  expect(screen.getByText("Dividend")).toBeDefined();
+  expect(screen.getByText("Bonus")).toBeDefined();
+  expect(screen.getByText("Terms not stated")).toBeDefined();
+  expect(screen.queryByText("Split")).toBeNull();
+
+  await waitFor(() =>
+    expect(screen.getByTestId("action-markers")).toBeDefined(),
+  );
+  const strip = screen.getByTestId("action-markers");
+  expect(strip.textContent).toBe("DB!");
+  const lines = strip.querySelectorAll("[data-tone]");
+  expect(Array.from(lines).map((el) => el.getAttribute("data-tone"))).toEqual([
+    "neutral",
+    "flag",
+  ]);
 });

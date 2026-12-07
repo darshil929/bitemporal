@@ -12,8 +12,9 @@ import {
   type Time,
   TickMarkType,
 } from "lightweight-charts";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
+import { ActionMarker } from "@/components/status/ActionMarker";
 import { NullValue } from "@/components/values/NullValue";
 import type { components } from "@/lib/api";
 import {
@@ -26,6 +27,14 @@ import {
   formatVolumeTick,
 } from "@/lib/format";
 
+import {
+  ACTION_LEGEND_LABELS,
+  actionLegendKinds,
+  chartActionMarkers,
+  MARKER_STRIP_HEIGHT,
+  placeActionMarkers,
+  type PlacedActionMarker,
+} from "./action-markers";
 import {
   type ChartColours,
   chartColours,
@@ -56,6 +65,7 @@ const AXIS_WIDTH = 64;
 const AXIS_FONT_SIZE = 11;
 // The highest and lowest prices sit this far inside the price pane.
 const PRICE_MARGIN = 0.06;
+const NO_ACTIONS: readonly CorporateAction[] = [];
 
 // Months, and years where a range crosses one; the days between are left unlabelled. The axis
 // names a day as the data did, here `YYYY-MM-DD`, or as a business day.
@@ -156,11 +166,22 @@ type PriceChartProps = Readonly<{
 // One venue's candles, adjusted for every later split and bonus, with the shares traded under
 // them and, where both venues list the instrument, the spread between their closes; the row above
 // reads the day under the crosshair, or the newest day.
-export function PriceChart({ history, actions = [] }: PriceChartProps) {
+export function PriceChart({ history, actions = NO_ACTIONS }: PriceChartProps) {
   const { venue, days, venue_spread_median_bps: spreadMedian } = history;
   const hasSpread = spreadMedian !== null;
+  const markerGroups = useMemo(
+    () => chartActionMarkers(days, actions),
+    [days, actions],
+  );
+  const legendKinds = useMemo(
+    () => actionLegendKinds(markerGroups),
+    [markerGroups],
+  );
   const container = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<{ index: number; left: number }>();
+  const [placedMarkers, setPlacedMarkers] = useState<
+    readonly PlacedActionMarker[]
+  >([]);
 
   useEffect(() => {
     const element = container.current;
@@ -180,7 +201,13 @@ export function PriceChart({ history, actions = [] }: PriceChartProps) {
       priceFormat: { type: "custom", formatter: formatPriceTick },
     });
     candles.priceScale().applyOptions({
-      scaleMargins: { top: PRICE_MARGIN, bottom: PRICE_MARGIN },
+      scaleMargins: {
+        top: PRICE_MARGIN,
+        bottom:
+          markerGroups.length > 0
+            ? MARKER_STRIP_HEIGHT / PRICE_PANE_HEIGHT + PRICE_MARGIN
+            : PRICE_MARGIN,
+      },
     });
     const volume = chart.addCustomSeries(
       new VolumeBars(),
@@ -209,7 +236,26 @@ export function PriceChart({ history, actions = [] }: PriceChartProps) {
     chart
       .panes()
       .forEach((pane, index) => pane.setStretchFactor(heights[index]));
-    chart.timeScale().fitContent();
+    const timeScale = chart.timeScale();
+    timeScale.fitContent();
+    const place = () => {
+      if (markerGroups.length === 0) {
+        setPlacedMarkers([]);
+        return;
+      }
+      const plotWidth =
+        timeScale.width?.() ?? Math.max(0, element.clientWidth - AXIS_WIDTH);
+      setPlacedMarkers(
+        placeActionMarkers(
+          markerGroups,
+          (tradeDate) =>
+            timeScale.timeToCoordinate?.(tradeDate as Time) ?? null,
+          plotWidth,
+        ),
+      );
+    };
+    const frame = requestAnimationFrame(place);
+    timeScale.subscribeSizeChange?.(place);
     chart.subscribeCrosshairMove(({ logical, point }) =>
       setHovered(
         logical === undefined || point === undefined
@@ -230,25 +276,37 @@ export function PriceChart({ history, actions = [] }: PriceChartProps) {
       spread?.paint(next);
     });
     return () => {
+      cancelAnimationFrame(frame);
+      timeScale.unsubscribeSizeChange?.(place);
       stopWatching();
       chart.remove();
     };
-  }, [days, hasSpread]);
+  }, [days, hasSpread, markerGroups]);
 
   const hoveredDay = hovered ? days[hovered.index] : undefined;
   const shown = hoveredDay ?? days.at(-1);
 
   return (
     <section className="flex flex-col gap-3 rounded-sm border border-border bg-surface-raised p-card">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <h2 className="text-heading text-text">Price</h2>
-        <span className="flex items-center gap-1.5 text-header font-normal text-text-muted">
-          <svg aria-hidden="true" width="18" height="12" viewBox="0 0 18 12">
-            <rect x="2" y="2" width="6" height="8" className="fill-up" />
-            <rect x="10" y="3" width="6" height="7" className="fill-down" />
-          </svg>
-          {venue}
-        </span>
+        <div className="flex flex-wrap items-center gap-3.5 text-header font-normal text-text-muted">
+          <span className="flex items-center gap-1.5">
+            <svg aria-hidden="true" width="18" height="12" viewBox="0 0 18 12">
+              <rect x="2" y="2" width="6" height="8" className="fill-up" />
+              <rect x="10" y="3" width="6" height="7" className="fill-down" />
+            </svg>
+            {venue}
+          </span>
+          {legendKinds.map((kind) => (
+            <span key={kind} className="flex items-center gap-[5px]">
+              <span aria-hidden="true" className="inline-flex">
+                <ActionMarker actionType={kind} />
+              </span>
+              {ACTION_LEGEND_LABELS[kind]}
+            </span>
+          ))}
+        </div>
       </div>
       {shown ? <DayReadout day={shown} /> : null}
       <div
@@ -263,6 +321,9 @@ export function PriceChart({ history, actions = [] }: PriceChartProps) {
         }}
       >
         <div ref={container} className="absolute inset-0" />
+        {markerGroups.length > 0 && placedMarkers.length > 0 ? (
+          <ActionMarkerOverlay placed={placedMarkers} />
+        ) : null}
         {hovered && hoveredDay ? (
           <CrosshairCard
             day={hoveredDay}
@@ -293,6 +354,39 @@ export function PriceChart({ history, actions = [] }: PriceChartProps) {
         ) : null}
       </div>
     </section>
+  );
+}
+
+function ActionMarkerOverlay({
+  placed,
+}: Readonly<{ placed: readonly PlacedActionMarker[] }>) {
+  const stripCenter = PRICE_PANE_HEIGHT - MARKER_STRIP_HEIGHT / 2;
+  return (
+    <div
+      data-testid="action-markers"
+      className="pointer-events-none absolute inset-x-0 top-0 z-[5]"
+      style={{ height: PRICE_PANE_HEIGHT }}
+    >
+      {placed.map((marker) => (
+        <div
+          key={`line:${marker.exDate}`}
+          data-tone={marker.hasUnhandled ? "flag" : "neutral"}
+          className={`absolute top-0 w-px ${marker.hasUnhandled ? "bg-flag" : "bg-border-strong"}`}
+          style={{ left: marker.lineX, height: stripCenter }}
+        />
+      ))}
+      {placed.flatMap((marker) =>
+        marker.badges.map((badge) => (
+          <span
+            key={`${marker.exDate}:${badge.type}`}
+            className="absolute inline-flex -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface-raised"
+            style={{ left: badge.x, top: stripCenter }}
+          >
+            <ActionMarker actionType={badge.type} />
+          </span>
+        )),
+      )}
+    </div>
   );
 }
 
