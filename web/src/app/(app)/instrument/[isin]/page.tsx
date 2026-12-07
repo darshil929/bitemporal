@@ -8,14 +8,15 @@ import { serverApiClient } from "@/lib/server-api-client";
 
 import { InstrumentHeader } from "./InstrumentHeader";
 import { InstrumentToolbar } from "./InstrumentToolbar";
+import { KeyFiguresCard } from "./KeyFiguresCard";
 
 type InstrumentPageProps = Readonly<{
   params: Promise<{ isin: string }>;
   searchParams: Promise<AddressQuery>;
 }>;
 
-// One instrument at one venue over a range: its close as traded and its adjusted chart, the venue
-// and range carried in the address.
+// One instrument at one venue over a range: its close as traded, its adjusted chart and its key
+// figures, the venue and range carried in the address.
 export default async function InstrumentPage({
   params,
   searchParams,
@@ -50,7 +51,13 @@ export default async function InstrumentPage({
       <InstrumentHeader instrument={instrument} day={day.data} />
       <div className="flex flex-col gap-4">
         <InstrumentToolbar instrument={instrument} view={view} />
-        <PriceChart history={prices.data} actions={actions.data} />
+        <div className="grid grid-cols-1 items-start gap-section xl:grid-cols-[minmax(0,1fr)_360px]">
+          <PriceChart history={prices.data} actions={actions.data} />
+          <KeyFiguresCard
+            day={day.data}
+            isSingleListed={instrument.is_single_listed}
+          />
+        </div>
       </div>
       <PageFooter />
     </>

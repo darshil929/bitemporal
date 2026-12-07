@@ -43,9 +43,20 @@ function dayAt(venue: string) {
     is_stale: false,
     trading_days_behind: 0,
     is_day_complete: true,
+    open: 991.0,
+    high: 997.6,
+    low: 987.6,
     close: 991.2,
+    previous_close: 990.9,
+    volume: 10963454,
+    turnover: 10882483821.4,
+    trade_count: 193549,
     change_1d: 0.3000000000000682,
     return_1d: 0.00030275507114751056,
+    delivery_pct_1d: 64.20724709566895,
+    venue_spread_bps: 5.5473,
+    is_diverging: false,
+    sources: [],
   };
 }
 
@@ -161,6 +172,47 @@ test.each([
   await openPage(search);
 
   expect(screen.getByTestId("price-chart").textContent).toBe(shown);
+});
+
+test("the key figures show the venue's day with the sources it was read from", async () => {
+  await openPage();
+
+  const figures = screen
+    .getByRole("heading", { name: "Key figures" })
+    .closest("section") as HTMLElement;
+  expect(
+    within(figures)
+      .getAllByRole("term")
+      .map((term) => term.textContent),
+  ).toEqual([
+    "Open",
+    "Day range",
+    "Previous close",
+    "Volume",
+    "Turnover",
+    "Trades",
+    "Delivery",
+    "Venue spread",
+  ]);
+  expect(figures.textContent).toContain("NSE, 31 Dec 2025");
+  expect(figures.textContent).toContain("987.60 – 997.60");
+  expect(figures.textContent).toContain("64.2%");
+  expect(figures.textContent).toContain(
+    "Prices from the NSE bhavcopy. Delivery from the NSE delivery file. Spread against the BSE close.",
+  );
+});
+
+test("the footer credits the chart library in plain text, linking nowhere outside", async () => {
+  await openPage();
+
+  expect(
+    screen.getByText("Charts by TradingView Lightweight Charts"),
+  ).toBeTruthy();
+  expect(
+    screen
+      .queryAllByRole("link")
+      .filter((link) => link.getAttribute("href")?.startsWith("http")),
+  ).toEqual([]);
 });
 
 test("an ISIN the API does not hold answers not found", async () => {
