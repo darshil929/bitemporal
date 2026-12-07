@@ -2,9 +2,35 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import InstrumentPage from "@/app/(app)/instrument/[isin]/page";
-import type { Instrument, Listing } from "@/lib/instrument-page";
+
+import type {
+  CorporateAction,
+  Instrument,
+  Listing,
+} from "@/lib/instrument-page";
 
 const ISIN = "INE040A01034";
+
+function action(
+  ex_date: string,
+  action_type: CorporateAction["action_type"],
+  extra: Partial<CorporateAction> = {},
+): CorporateAction {
+  return {
+    ex_date,
+    action_type,
+    qualifier: "ordinary",
+    terms: null,
+    adjustment_factor: null,
+    dividend_amount: null,
+    purpose: null,
+    reported_by: "both",
+    venues_differ: false,
+    is_applied: null,
+    source_id: "bse_corporate_actions",
+    ...extra,
+  };
+}
 
 // Copied from the API's answers for HDFC Bank on the committed dataset.
 const INSTRUMENT: Instrument = {
@@ -78,6 +104,7 @@ type Call = Readonly<{ path: string; query?: Record<string, string> }>;
 const api = vi.hoisted(() => ({
   calls: [] as Call[],
   found: true,
+  actions: [] as CorporateAction[],
   listings: null as Listing[] | null,
 }));
 
@@ -112,7 +139,7 @@ vi.mock("@/lib/server-api-client", () => ({
         : path.endsWith("/prices")
           ? pricesAt(venue, query?.range ?? "")
           : path.endsWith("/actions")
-            ? []
+            ? api.actions
             : api.listings
               ? { ...INSTRUMENT, listings: api.listings }
               : INSTRUMENT;
@@ -122,7 +149,7 @@ vi.mock("@/lib/server-api-client", () => ({
 }));
 
 beforeEach(() =>
-  Object.assign(api, { calls: [], found: true, listings: null }),
+  Object.assign(api, { calls: [], found: true, actions: [], listings: null }),
 );
 afterEach(cleanup);
 
@@ -283,4 +310,73 @@ test("the listings card shows each stretch and explains closed ones", async () =
     "NSEFORMER—1 Jan 201931 Dec 2020Renamed",
     "BSEMERGED5001811 Jan 201831 Dec 2019Merged",
   ]);
+});
+
+test("the corporate actions card states when none are recorded through the venue day", async () => {
+  await openPage();
+  const card = screen
+    .getByRole("heading", { name: "Corporate actions" })
+    .closest("section") as HTMLElement;
+  expect(card.textContent).toContain(
+    "Through 31 Dec 2025. A factor multiplies every price before its ex-date.",
+  );
+  expect(card.textContent).toContain(
+    "No corporate actions recorded through 31 Dec 2025.",
+  );
+});
+
+test("the corporate actions card formats terms, flags unhandled rows and expands through the address", async () => {
+  api.actions = [
+    action("2026-01-05", "dividend", { dividend_amount: 1 }),
+    action("2025-10-14", "unhandled", { purpose: "Spin Off" }),
+    action("2025-08-26", "bonus", { terms: "1 for 1", adjustment_factor: 0.5 }),
+    action("2025-07-25", "dividend", {
+      qualifier: "special",
+      dividend_amount: 5,
+    }),
+    action("2025-06-27", "dividend", { dividend_amount: 22 }),
+    action("2024-09-10", "dividend", { qualifier: "interim", terms: "Nil" }),
+    action("2024-05-10", "split", {
+      terms: "1 into 5",
+      adjustment_factor: 0.2,
+    }),
+    action("2024-02-01", "dividend", { qualifier: "final" }),
+  ];
+  await openPage();
+  const card = screen
+    .getByRole("heading", { name: "Corporate actions" })
+    .closest("section") as HTMLElement;
+  const rows = within(card).getAllByRole("row").slice(1);
+  expect(rows).toHaveLength(5);
+  expect(rows[0].dataset.flagged).toBe("true");
+  expect(rows.map((r) => r.textContent)).toEqual([
+    "14 Oct 2025UnhandledSpin Off, terms not stated—",
+    "26 Aug 2025Bonus1 for 10.5",
+    "25 Jul 2025Dividend, special₹5.00 a share—",
+    "27 Jun 2025Dividend₹22.00 a share—",
+    "10 Sep 2024Dividend, interimNil—",
+  ]);
+  expect(
+    within(card)
+      .getByRole("link", { name: "All 7 actions" })
+      .getAttribute("href"),
+  ).toBe(`/instrument/${ISIN}?venue=NSE&range=6M&actions=all`);
+
+  cleanup();
+  await openPage({ actions: "all" });
+  const expanded = screen
+    .getByRole("heading", { name: "Corporate actions" })
+    .closest("section") as HTMLElement;
+  const allRows = within(expanded).getAllByRole("row").slice(1);
+  expect(allRows).toHaveLength(7);
+  expect(allRows[5].textContent).toBe("10 May 2024Split1 into 50.2");
+  expect(allRows[6].textContent).toBe("1 Feb 2024Dividend, final——");
+  expect(
+    within(expanded)
+      .getByRole("link", { name: "Show latest 5" })
+      .getAttribute("href"),
+  ).toBe(`/instrument/${ISIN}?venue=NSE&range=6M`);
+  expect(hrefOf("BSE", "Venue")).toBe(
+    `/instrument/${ISIN}?venue=BSE&range=6M&actions=all`,
+  );
 });

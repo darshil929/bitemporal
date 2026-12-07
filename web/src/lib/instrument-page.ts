@@ -8,9 +8,16 @@ import { formatDate } from "@/lib/format";
 
 export type Instrument = components["schemas"]["InstrumentResponse"];
 export type Listing = Instrument["listings"][number];
+export type CorporateAction = components["schemas"]["CorporateActionResponse"];
 export type Venue = Instrument["venues"][number];
-export type InstrumentView = Readonly<{ venue: Venue; range: PriceRange }>;
+export type InstrumentView = Readonly<{
+  venue: Venue;
+  range: PriceRange;
+  showAllActions: boolean;
+}>;
 export type AddressQuery = Record<string, string | string[] | undefined>;
+
+export const DEFAULT_ACTIONS_SHOWN = 5;
 
 const CLOSURE_WORDS = {
   superseded: "Superseded by a new ISIN",
@@ -27,8 +34,7 @@ export function orderedVenues(instrument: Instrument): Venue[] {
   );
 }
 
-// The venue and range the address names, or the primary venue and six months where it names none
-// the instrument offers.
+// The venue, range and action list choice the address names, falling back to defaults.
 export function instrumentView(
   instrument: Instrument,
   query: AddressQuery,
@@ -39,11 +45,13 @@ export function instrumentView(
     range:
       PRICE_RANGES.find((range) => range === query.range) ??
       DEFAULT_PRICE_RANGE,
+    showAllActions: query.actions === "all",
   };
 }
 
 export function instrumentAddress(isin: string, view: InstrumentView): string {
-  return `/instrument/${isin}?venue=${view.venue}&range=${view.range}`;
+  const base = `/instrument/${isin}?venue=${view.venue}&range=${view.range}`;
+  return view.showAllActions ? `${base}&actions=all` : base;
 }
 
 // The files the key figures were read from, named as the venues publish them.
@@ -64,4 +72,30 @@ export function listingClosureReason(listing: Listing): string | null {
       : `No trade at ${listing.exchange}`;
   }
   return CLOSURE_WORDS[listing.closure_reason];
+}
+
+export function actionLabel(action: CorporateAction): string {
+  if (action.action_type === "dividend") {
+    return action.qualifier && action.qualifier !== "ordinary"
+      ? `Dividend, ${action.qualifier}`
+      : "Dividend";
+  }
+  const kind = action.action_type;
+  return kind.charAt(0).toUpperCase() + kind.slice(1);
+}
+
+// Actions up to the venue's as-of day, newest first.
+export function actionsThrough(
+  actions: readonly CorporateAction[],
+  through: string | null,
+): CorporateAction[] {
+  const shown = through
+    ? actions.filter((action) => action.ex_date <= through)
+    : [...actions];
+  return shown.sort(
+    (a, b) =>
+      b.ex_date.localeCompare(a.ex_date) ||
+      a.action_type.localeCompare(b.action_type) ||
+      a.qualifier.localeCompare(b.qualifier),
+  );
 }

@@ -6,6 +6,7 @@ import { type AddressQuery, instrumentView } from "@/lib/instrument-page";
 import { requireSession } from "@/lib/page-access";
 import { serverApiClient } from "@/lib/server-api-client";
 
+import { CorporateActionsCard } from "./CorporateActionsCard";
 import { InstrumentHeader } from "./InstrumentHeader";
 import { InstrumentToolbar } from "./InstrumentToolbar";
 import { KeyFiguresCard } from "./KeyFiguresCard";
@@ -62,6 +63,12 @@ export default async function InstrumentPage({
       </div>
       <div className="grid grid-cols-1 items-start gap-section xl:grid-cols-2">
         <ListingsCard listings={instrument.listings} />
+        <CorporateActionsCard
+          isin={instrument.isin}
+          actions={actions.data}
+          through={day.data.trade_date}
+          view={view}
+        />
       </div>
       <PageFooter />
     </>
