@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import { Disclaimer } from "@/components/layout/Disclaimer";
 import { SignedOutHeader } from "@/components/layout/SignedOutHeader";
+import { readSession } from "@/lib/page-access";
 import { returnAddress } from "@/lib/return-address";
 import { serverApiClient } from "@/lib/server-api-client";
 
@@ -24,7 +25,7 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
   if (setup.data && !setup.data.admin_exists) {
     redirect("/setup");
   }
-  const session = await client.GET("/session");
+  const session = await readSession();
   const person = session.data;
   if (person && !person.must_change_password) {
     redirect(next);

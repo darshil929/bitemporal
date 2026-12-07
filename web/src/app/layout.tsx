@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 
 import { QueryProvider } from "@/components/layout/QueryProvider";
+import { sessionTheme } from "@/lib/page-access";
 
 import "./globals.css";
 
@@ -22,11 +23,17 @@ export const metadata: Metadata = {
   description: "Equity analysis for Indian, US and UK markets",
 };
 
-export default function RootLayout({
+// The theme is set here, on the server, so a page is drawn in it from the first paint, menus and
+// dialogs included.
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${plexSans.variable} ${plexMono.variable}`}>
+    <html
+      lang="en"
+      data-theme={await sessionTheme()}
+      className={`${plexSans.variable} ${plexMono.variable}`}
+    >
       <body>
         <QueryProvider>{children}</QueryProvider>
       </body>

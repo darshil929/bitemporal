@@ -4,6 +4,7 @@ import { InstrumentSearch } from "@/components/controls/InstrumentSearch";
 import { AccountMenu } from "@/components/layout/AccountMenu";
 import { ShellNavigation } from "@/components/layout/ShellNavigation";
 import { SyncButton } from "@/components/layout/SyncButton";
+import { ThemeButton } from "@/components/layout/ThemeButton";
 import { DataStatusPill } from "@/components/status/DataStatusPill";
 import type { SignedInPerson } from "@/lib/page-access";
 
@@ -24,6 +25,7 @@ export function AppShell({
           <Suspense>
             <SyncButton isAdmin={person.role === "admin"} />
           </Suspense>
+          <ThemeButton key={person.theme} theme={person.theme} />
           <AccountMenu person={person} />
         </div>
       </header>

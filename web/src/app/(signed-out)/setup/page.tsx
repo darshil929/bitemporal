@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { DISCLAIMER, Disclaimer } from "@/components/layout/Disclaimer";
 import { SetupSteps } from "@/components/layout/SetupSteps";
 import { SignedOutHeader } from "@/components/layout/SignedOutHeader";
+import { readSession } from "@/lib/page-access";
 import { signInAddress } from "@/lib/return-address";
 import { serverApiClient } from "@/lib/server-api-client";
 
@@ -32,7 +33,7 @@ export default async function SetupPage() {
       </>
     );
   }
-  const session = await client.GET("/session");
+  const session = await readSession();
   if (!session.data || session.data.must_change_password) {
     redirect(signInAddress("/setup"));
   }

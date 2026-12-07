@@ -30,11 +30,19 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+// The root layout's stylesheet and fonts are the build's to process.
+vi.mock("@/app/globals.css", () => ({}));
+vi.mock("next/font/google", () => ({
+  IBM_Plex_Sans: () => ({ variable: "plex-sans" }),
+  IBM_Plex_Mono: () => ({ variable: "plex-mono" }),
+}));
+
 const { getRedirectUrl, unstable_doesMiddlewareMatch } =
   await import("next/experimental/testing/server");
 const { NextRequest } = await import("next/server");
+const { default: RootLayout } = await import("@/app/layout");
 const { default: SignedInLayout } = await import("@/app/(app)/layout");
-const { requireSession } = await import("@/lib/page-access");
+const { requireSession, sessionTheme } = await import("@/lib/page-access");
 const { config, proxy } = await import("@/proxy");
 
 const PERSON = {
@@ -121,4 +129,26 @@ test("a running session gives the page its person; an unanswered read fails the 
 
   Object.assign(api, { status: 503, body: { detail: "unavailable" } });
   await expect(requireSession()).rejects.toThrow("status 503");
+});
+
+test.each([
+  [200, { ...PERSON, theme: "dark" }, "dark"],
+  [200, PERSON, "light"],
+  [401, { detail: { reason: null } }, "light"],
+  [503, { detail: "unavailable" }, "light"],
+])(
+  "a page answered %i is drawn in the session's theme, light without one",
+  async (status, body, theme) => {
+    Object.assign(api, { status, body });
+
+    await expect(sessionTheme()).resolves.toBe(theme);
+  },
+);
+
+test("the root layout draws every page in the session's theme from the first paint", async () => {
+  Object.assign(api, { status: 200, body: { ...PERSON, theme: "dark" } });
+
+  const page = await RootLayout({ children: null });
+
+  expect(page.props["data-theme"]).toBe("dark");
 });
