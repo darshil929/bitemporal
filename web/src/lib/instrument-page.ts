@@ -1,0 +1,39 @@
+import {
+  DEFAULT_PRICE_RANGE,
+  PRICE_RANGES,
+  type PriceRange,
+} from "@/components/controls/DateRange";
+import type { components } from "@/lib/api";
+
+export type Instrument = components["schemas"]["InstrumentResponse"];
+export type Venue = Instrument["venues"][number];
+export type InstrumentView = Readonly<{ venue: Venue; range: PriceRange }>;
+export type AddressQuery = Record<string, string | string[] | undefined>;
+
+// The venues in the order the page offers them, the primary first.
+export function orderedVenues(instrument: Instrument): Venue[] {
+  return [...instrument.venues].sort(
+    (a, b) =>
+      Number(b === instrument.primary_venue) -
+      Number(a === instrument.primary_venue),
+  );
+}
+
+// The venue and range the address names, or the primary venue and six months where it names none
+// the instrument offers.
+export function instrumentView(
+  instrument: Instrument,
+  query: AddressQuery,
+): InstrumentView {
+  const venues = orderedVenues(instrument);
+  return {
+    venue: venues.find((venue) => venue === query.venue) ?? venues[0],
+    range:
+      PRICE_RANGES.find((range) => range === query.range) ??
+      DEFAULT_PRICE_RANGE,
+  };
+}
+
+export function instrumentAddress(isin: string, view: InstrumentView): string {
+  return `/instrument/${isin}?venue=${view.venue}&range=${view.range}`;
+}

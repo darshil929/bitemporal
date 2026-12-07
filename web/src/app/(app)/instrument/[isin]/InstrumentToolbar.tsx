@@ -1,0 +1,46 @@
+import { Info } from "lucide-react";
+
+import { DateRange } from "@/components/controls/DateRange";
+import {
+  PrimaryMark,
+  SegmentedControl,
+} from "@/components/controls/SegmentedControl";
+import {
+  type Instrument,
+  type InstrumentView,
+  instrumentAddress,
+  orderedVenues,
+} from "@/lib/instrument-page";
+
+// The venue and range everything below shows, each a link keeping the other choice; an instrument
+// listed at one venue offers no switch.
+export function InstrumentToolbar({
+  instrument,
+  view,
+}: Readonly<{ instrument: Instrument; view: InstrumentView }>) {
+  const { isin } = instrument;
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      {instrument.is_single_listed ? null : (
+        <SegmentedControl
+          label="Venue"
+          segments={orderedVenues(instrument).map((venue) => ({
+            label: venue,
+            href: instrumentAddress(isin, { ...view, venue }),
+            isSelected: venue === view.venue,
+            marker:
+              venue === instrument.primary_venue ? <PrimaryMark /> : undefined,
+          }))}
+        />
+      )}
+      <DateRange
+        selected={view.range}
+        hrefFor={(range) => instrumentAddress(isin, { ...view, range })}
+      />
+      <p className="ml-auto flex items-center gap-1.5 text-header font-normal text-text-muted">
+        <Info aria-hidden="true" className="size-3.5 text-text-subtle" />
+        Chart adjusted for splits and bonuses. Close and key figures as traded.
+      </p>
+    </div>
+  );
+}
