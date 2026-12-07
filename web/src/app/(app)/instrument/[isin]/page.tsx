@@ -9,6 +9,7 @@ import { serverApiClient } from "@/lib/server-api-client";
 import { InstrumentHeader } from "./InstrumentHeader";
 import { InstrumentToolbar } from "./InstrumentToolbar";
 import { KeyFiguresCard } from "./KeyFiguresCard";
+import { ListingsCard } from "./ListingsCard";
 
 type InstrumentPageProps = Readonly<{
   params: Promise<{ isin: string }>;
@@ -58,6 +59,9 @@ export default async function InstrumentPage({
             isSingleListed={instrument.is_single_listed}
           />
         </div>
+      </div>
+      <div className="grid grid-cols-1 items-start gap-section xl:grid-cols-2">
+        <ListingsCard listings={instrument.listings} />
       </div>
       <PageFooter />
     </>

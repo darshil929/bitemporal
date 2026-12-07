@@ -4,11 +4,19 @@ import {
   type PriceRange,
 } from "@/components/controls/DateRange";
 import type { components } from "@/lib/api";
+import { formatDate } from "@/lib/format";
 
 export type Instrument = components["schemas"]["InstrumentResponse"];
+export type Listing = Instrument["listings"][number];
 export type Venue = Instrument["venues"][number];
 export type InstrumentView = Readonly<{ venue: Venue; range: PriceRange }>;
 export type AddressQuery = Record<string, string | string[] | undefined>;
+
+const CLOSURE_WORDS = {
+  superseded: "Superseded by a new ISIN",
+  renamed: "Renamed",
+  merged: "Merged",
+} as const;
 
 // The venues in the order the page offers them, the primary first.
 export function orderedVenues(instrument: Instrument): Venue[] {
@@ -45,4 +53,15 @@ export function figureSources(venue: Venue, isSingleListed: boolean): string {
     return read;
   }
   return `${read} Spread against the ${venue === "NSE" ? "BSE" : "NSE"} close.`;
+}
+
+// `delisted` marks 90 days without a trade at that venue rather than its legal status.
+export function listingClosureReason(listing: Listing): string | null {
+  if (!listing.closure_reason) return null;
+  if (listing.closure_reason === "delisted") {
+    return listing.delisting_date
+      ? `No trade at ${listing.exchange} since ${formatDate(listing.delisting_date)}`
+      : `No trade at ${listing.exchange}`;
+  }
+  return CLOSURE_WORDS[listing.closure_reason];
 }

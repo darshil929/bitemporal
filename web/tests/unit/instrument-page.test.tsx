@@ -2,11 +2,12 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import InstrumentPage from "@/app/(app)/instrument/[isin]/page";
+import type { Instrument, Listing } from "@/lib/instrument-page";
 
 const ISIN = "INE040A01034";
 
 // Copied from the API's answers for HDFC Bank on the committed dataset.
-const INSTRUMENT = {
+const INSTRUMENT: Instrument = {
   isin: ISIN,
   name: "HDFC BANK LTD",
   display_name: "HDFC BANK LTD",
@@ -77,6 +78,7 @@ type Call = Readonly<{ path: string; query?: Record<string, string> }>;
 const api = vi.hoisted(() => ({
   calls: [] as Call[],
   found: true,
+  listings: null as Listing[] | null,
 }));
 
 vi.mock("@/lib/page-access", () => ({ requireSession: async () => ({}) }));
@@ -111,13 +113,17 @@ vi.mock("@/lib/server-api-client", () => ({
           ? pricesAt(venue, query?.range ?? "")
           : path.endsWith("/actions")
             ? []
-            : INSTRUMENT;
+            : api.listings
+              ? { ...INSTRUMENT, listings: api.listings }
+              : INSTRUMENT;
       return { data, response: new Response(null, { status: 200 }) };
     },
   }),
 }));
 
-beforeEach(() => Object.assign(api, { calls: [], found: true }));
+beforeEach(() =>
+  Object.assign(api, { calls: [], found: true, listings: null }),
+);
 afterEach(cleanup);
 
 async function openPage(search: Record<string, string> = {}) {
@@ -219,4 +225,62 @@ test("an ISIN the API does not hold answers not found", async () => {
   api.found = false;
 
   await expect(openPage()).rejects.toThrow("not found");
+});
+
+test("the listings card shows each stretch and explains closed ones", async () => {
+  api.listings = [
+    ...INSTRUMENT.listings,
+    {
+      exchange: "BSE",
+      local_symbol: "OLDNAME",
+      scrip_code: "500180",
+      listing_date: "2020-01-01",
+      delisting_date: "2023-12-31",
+      closure_reason: "superseded",
+    },
+    {
+      exchange: "NSE",
+      local_symbol: "PAUSED",
+      scrip_code: null,
+      listing_date: "2021-01-01",
+      delisting_date: "2025-07-16",
+      closure_reason: "delisted",
+    },
+    {
+      exchange: "NSE",
+      local_symbol: "FORMER",
+      scrip_code: null,
+      listing_date: "2019-01-01",
+      delisting_date: "2020-12-31",
+      closure_reason: "renamed",
+    },
+    {
+      exchange: "BSE",
+      local_symbol: "MERGED",
+      scrip_code: "500181",
+      listing_date: "2018-01-01",
+      delisting_date: "2019-12-31",
+      closure_reason: "merged",
+    },
+  ];
+  await openPage();
+
+  const card = screen
+    .getByRole("heading", { name: "Listings" })
+    .closest("section") as HTMLElement;
+  expect(card.textContent).toContain(
+    "From is the first day in the recorded window, not the day the instrument listed.",
+  );
+  const rows = within(card)
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => row.textContent);
+  expect(rows).toEqual([
+    "BSEHDFCBANK5001801 Jan 2024——",
+    "NSEHDFCBANK—1 Jan 2024——",
+    "BSEOLDNAME5001801 Jan 202031 Dec 2023Superseded by a new ISIN",
+    "NSEPAUSED—1 Jan 202116 Jul 2025No trade at NSE since 16 Jul 2025",
+    "NSEFORMER—1 Jan 201931 Dec 2020Renamed",
+    "BSEMERGED5001811 Jan 201831 Dec 2019Merged",
+  ]);
 });
