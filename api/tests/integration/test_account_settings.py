@@ -257,3 +257,17 @@ async def test_ending_the_other_sessions_keeps_this_one_and_another_person_s(
     assert elsewhere.json()["detail"]["reason"] == "signed_out_elsewhere"
     assert idle.json()["detail"]["reason"] == "idle"
     assert other.status_code == 200
+
+
+async def test_a_chosen_theme_comes_with_the_session_read_and_the_sign_in_answer(
+    api: httpx.AsyncClient, holder: dict[str, str], other_member_headers: dict[str, str]
+) -> None:
+    await api.patch("/account", json={"theme": "dark"}, headers=holder)
+
+    session = await api.get("/session", headers=holder)
+    other = await api.get("/session", headers=other_member_headers)
+    body = {"username": "reader", "password": PASSWORD}
+    signed_in = await api.post("/auth/sign-in", json=body, headers=SAME_ORIGIN)
+
+    assert session.json()["theme"] == signed_in.json()["theme"] == "dark"
+    assert other.json()["theme"] == "light"

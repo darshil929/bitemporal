@@ -5,8 +5,8 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from api.services.account_settings import PasswordChangeRefusal, Theme
-from api.services.sessions import Role
+from api.services.account_settings import PasswordChangeRefusal
+from api.services.sessions import Role, Theme
 
 
 class OwnAccountResponse(BaseModel):

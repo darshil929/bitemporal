@@ -22,7 +22,11 @@ TOKEN_BYTES = 32
 ACTIVITY_INTERVAL = timedelta(minutes=1)
 
 Role = Literal["admin", "member"]
+Theme = Literal["light", "dark"]
 EndedReason = Literal["idle", "limit", "signed_out", "signed_out_elsewhere", "disabled"]
+
+# An account no theme has been chosen for has no settings row and reads light.
+DEFAULT_THEME: Theme = "light"
 
 SESSION = text(
     "select id, owner_id, created_at, last_seen_at, ended_at, ended_reason"
@@ -31,8 +35,11 @@ SESSION = text(
 STANDING = text(
     "select users.id, users.username, users.display_name, users.role,"
     " users.must_change_password, users.disabled_at,"
+    " coalesce(chosen.theme, :default_theme) as theme,"
     " settings.session_idle_minutes, settings.session_max_hours, now() as now"
-    " from app_user as users cross join app_setting as settings where users.id = :owner"
+    " from app_user as users cross join app_setting as settings"
+    " left join user_setting as chosen on chosen.owner_id = users.id"
+    " where users.id = :owner"
 )
 END = text("update app_session set ended_at = :at, ended_reason = :reason where id = :id")
 SEEN = text("update app_session set last_seen_at = now() where id = :id")
@@ -48,6 +55,7 @@ class SignedInUser:
     display_name: str
     role: Role
     must_change_password: bool
+    theme: Theme
     session_id: int
 
 
@@ -100,7 +108,8 @@ async def signed_in_user(database: Database, cookie: str | None) -> SignedInUser
         if session is None:
             raise NotSignedIn
         await transaction.execute(ACTING_FOR, {"user": str(session.owner_id)})
-        standing = (await transaction.execute(STANDING, {"owner": session.owner_id})).one()
+        values = {"owner": session.owner_id, "default_theme": DEFAULT_THEME}
+        standing = (await transaction.execute(STANDING, values)).one()
         limits = (standing.session_idle_minutes, standing.session_max_hours)
         if session.ended_at is not None:
             raise NotSignedIn(session.ended_reason, session.ended_at, *limits)
@@ -118,6 +127,7 @@ async def signed_in_user(database: Database, cookie: str | None) -> SignedInUser
         display_name=standing.display_name,
         role=standing.role,
         must_change_password=standing.must_change_password,
+        theme=standing.theme,
         session_id=session.id,
     )
 

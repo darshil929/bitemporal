@@ -2217,6 +2217,11 @@ export interface components {
              * @enum {string}
              */
             role: "admin" | "member";
+            /**
+             * Theme
+             * @enum {string}
+             */
+            theme: "light" | "dark";
             /** Username */
             username: string;
         };

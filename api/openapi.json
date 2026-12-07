@@ -3639,6 +3639,14 @@
             "title": "Role",
             "type": "string"
           },
+          "theme": {
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "title": "Theme",
+            "type": "string"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -3649,7 +3657,8 @@
           "username",
           "display_name",
           "role",
-          "must_change_password"
+          "must_change_password",
+          "theme"
         ],
         "title": "SessionResponse",
         "type": "object"

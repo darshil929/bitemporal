@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db.database import Database
 from api.services.passwords import unmatched_hash, verify
-from api.services.sessions import SignedInUser, new_token
+from api.services.sessions import DEFAULT_THEME, SignedInUser, new_token
 
 # Wrong passwords allowed before the first pause; each one after it doubles the pause, up to the
 # longest. Attempts during a pause are refused unchecked and uncounted, so no one keeps another
@@ -36,8 +36,11 @@ CLEAR_FAILURES = text(
 REHASH = text("update app_user set password_hash = :hash where id = :id")
 ACCOUNT = text(
     "select users.id, users.username, users.display_name, users.role,"
-    " users.must_change_password, settings.session_max_hours"
-    " from app_user as users cross join app_setting as settings where users.id = :id"
+    " users.must_change_password, settings.session_max_hours,"
+    " coalesce(chosen.theme, :default_theme) as theme"
+    " from app_user as users cross join app_setting as settings"
+    " left join user_setting as chosen on chosen.owner_id = users.id"
+    " where users.id = :id"
 )
 
 
@@ -113,13 +116,16 @@ async def open_session(transaction: AsyncSession, owner: int, user_agent: str | 
     agent = user_agent[:USER_AGENT_LENGTH] if user_agent else None
     values = {"owner": owner, "token": token_hash, "agent": agent}
     session = (await transaction.execute(START, values)).scalar_one()
-    account = (await transaction.execute(ACCOUNT, {"id": owner})).one()
+    account = (
+        await transaction.execute(ACCOUNT, {"id": owner, "default_theme": DEFAULT_THEME})
+    ).one()
     person = SignedInUser(
         account.id,
         account.username,
         account.display_name,
         account.role,
         account.must_change_password,
+        theme=account.theme,
         session_id=session,
     )
     return SignedIn(person, cookie, account.session_max_hours)

@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
-from api.services.sessions import EndedReason, Role
+from api.services.sessions import EndedReason, Role, Theme
 
 
 class SessionResponse(BaseModel):
@@ -13,6 +13,7 @@ class SessionResponse(BaseModel):
     display_name: str
     role: Role
     must_change_password: bool
+    theme: Theme
 
 
 class SessionEnded(BaseModel):
