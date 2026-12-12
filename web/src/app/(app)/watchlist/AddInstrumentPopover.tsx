@@ -2,7 +2,7 @@
 
 import { Plus, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import { Button } from "@/components/controls/Button";
 import {
@@ -16,11 +16,16 @@ import { NoteChip } from "@/components/status/NoteChip";
 import { VenueBadge } from "@/components/status/VenueBadge";
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { apiClient } from "@/lib/api-client";
 import { addRefusalText } from "@/lib/watchlist";
+
+const PLACEHOLDER = "Search name, symbol or ISIN";
+const PANEL =
+  "flex w-[460px] flex-col gap-2 rounded-sm border-border-strong bg-surface-raised p-3 text-text shadow-none";
 
 type AddInstrumentProps = Readonly<{
   /** The list shown; none while the person keeps no list, which the first addition creates. */
@@ -144,7 +149,7 @@ function AddSearch(props: AddInstrumentProps) {
     <>
       <SearchField
         label="Search instruments to add"
-        placeholder="Search name, symbol or ISIN"
+        placeholder={PLACEHOLDER}
         value={query}
         maxLength={LONGEST_QUERY}
         onChange={(event) => setQuery(event.target.value)}
@@ -165,11 +170,52 @@ export function AddInstrumentPopover(props: AddInstrumentProps) {
           Add instrument
         </Button>
       </PopoverTrigger>
+      <PopoverContent align="start" className={PANEL}>
+        <AddSearch {...props} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// The empty list's own search field, its matches in a popover under it.
+export function AddInstrumentField(props: AddInstrumentProps) {
+  const field = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [isOpen, setOpen] = useState(false);
+  const matches = useInstrumentMatches(query);
+  const hasAnswer = matches.data !== undefined || matches.isError;
+  return (
+    <Popover
+      open={isOpen && matches.isAsking && hasAnswer}
+      onOpenChange={setOpen}
+    >
+      <PopoverAnchor asChild>
+        <div ref={field} className="w-80">
+          <SearchField
+            label="Search instruments"
+            placeholder={PLACEHOLDER}
+            value={query}
+            maxLength={LONGEST_QUERY}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+          />
+        </div>
+      </PopoverAnchor>
       <PopoverContent
         align="start"
-        className="flex w-[460px] flex-col gap-2 rounded-sm border-border-strong bg-surface-raised p-3 text-text shadow-none"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onInteractOutside={(event) => {
+          // The field is outside the list but belongs with it.
+          if (field.current?.contains(event.target as Node)) {
+            event.preventDefault();
+          }
+        }}
+        className={PANEL}
       >
-        <AddSearch {...props} />
+        <AddResults matches={matches} {...props} />
       </PopoverContent>
     </Popover>
   );
