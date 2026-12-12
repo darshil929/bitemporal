@@ -1,4 +1,11 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ListSelect } from "@/app/(app)/watchlist/ListSelect";
@@ -14,8 +21,13 @@ import {
   type WatchlistAlert,
 } from "@/lib/watchlist";
 
-const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+const { push, refresh, patch } = vi.hoisted(() => ({
+  push: vi.fn(),
+  refresh: vi.fn(),
+  patch: vi.fn(),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
+vi.mock("@/lib/api-client", () => ({ apiClient: { PATCH: patch } }));
 vi.stubGlobal(
   "ResizeObserver",
   class {
@@ -25,7 +37,7 @@ vi.stubGlobal(
   },
 );
 
-beforeEach(() => push.mockReset());
+beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 const alertOf = (
@@ -95,23 +107,37 @@ test("resolves the selected watchlist from query and builds addresses and empty 
 
 test("renders dual-listed primary, dual-listed secondary, single-listed, and closed venues", () => {
   const { rerender } = render(
-    <VenueChip venue="NSE" venues={["BSE", "NSE"]} primaryVenue="NSE" />,
+    <VenueChip
+      entryId={7}
+      venue="NSE"
+      venues={["BSE", "NSE"]}
+      primaryVenue="NSE"
+    />,
   );
   expect(screen.getByText("NSE")).toBeDefined();
   expect(screen.getByLabelText("Primary venue")).toBeDefined();
   expect(screen.queryByText("only")).toBeNull();
 
   rerender(
-    <VenueChip venue="BSE" venues={["BSE", "NSE"]} primaryVenue="NSE" />,
+    <VenueChip
+      entryId={7}
+      venue="BSE"
+      venues={["BSE", "NSE"]}
+      primaryVenue="NSE"
+    />,
   );
   expect(screen.getByText("BSE")).toBeDefined();
   expect(screen.queryByLabelText("Primary venue")).toBeNull();
 
-  rerender(<VenueChip venue="BSE" venues={["BSE"]} primaryVenue="BSE" />);
+  rerender(
+    <VenueChip entryId={7} venue="BSE" venues={["BSE"]} primaryVenue="BSE" />,
+  );
   expect(screen.getByText("only")).toBeDefined();
   expect(screen.queryByLabelText("Primary venue")).toBeNull();
 
-  rerender(<VenueChip venue="NSE" venues={[]} primaryVenue="NSE" />);
+  rerender(
+    <VenueChip entryId={7} venue="NSE" venues={[]} primaryVenue="NSE" />,
+  );
   expect(screen.getByText("NSE")).toBeDefined();
   expect(screen.queryByText("only")).toBeNull();
   expect(screen.queryByLabelText("Primary venue")).toBeNull();
@@ -126,4 +152,59 @@ test("switches lists through the URL when a person chooses another watchlist", (
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Core" }));
 
   expect(push).toHaveBeenCalledWith("/watchlist?list=2");
+});
+
+function openVenues(venue: string) {
+  render(
+    <VenueChip
+      entryId={7}
+      venue={venue}
+      venues={["BSE", "NSE"]}
+      primaryVenue="NSE"
+    />,
+  );
+  fireEvent.keyDown(screen.getByRole("button", { name: new RegExp(venue) }), {
+    key: "Enter",
+  });
+  return screen.getByRole("menu");
+}
+
+test("a dual-listed chip offers its venues, primary first, and follows the one chosen", async () => {
+  patch.mockResolvedValue({ response: { ok: true } });
+  const menu = openVenues("NSE");
+
+  const choices = within(menu).getAllByRole("menuitemradio");
+  expect(choices.map((choice) => choice.textContent)).toEqual([
+    "NSEPrimary, larger turnover",
+    "BSE",
+  ]);
+  expect(choices[0].getAttribute("aria-checked")).toBe("true");
+  expect(
+    within(menu).getByText(
+      "Close, change and the alert read from the selected venue.",
+    ),
+  ).toBeDefined();
+  fireEvent.click(choices[1]);
+
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(patch).toHaveBeenCalledWith("/watchlists/entries/{entry_id}", {
+    params: { path: { entry_id: 7 } },
+    body: { venue: "BSE" },
+  });
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+});
+
+test("a venue change that fails says so and keeps the choice open; the venue followed asks nothing", async () => {
+  patch.mockResolvedValue({ response: { ok: false } });
+  const menu = openVenues("BSE");
+
+  fireEvent.click(within(menu).getByRole("menuitemradio", { name: /NSE/ }));
+  expect((await within(menu).findByRole("alert")).textContent).toBe(
+    "The venue could not be changed. Try again.",
+  );
+  expect(refresh).not.toHaveBeenCalled();
+
+  fireEvent.click(within(menu).getByRole("menuitemradio", { name: "BSE" }));
+  expect(patch).toHaveBeenCalledOnce();
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 });

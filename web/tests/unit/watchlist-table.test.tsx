@@ -1,5 +1,5 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { WatchlistTable } from "@/app/(app)/watchlist/WatchlistTable";
 import type {
@@ -7,6 +7,8 @@ import type {
   WatchlistRow,
   WatchlistRows,
 } from "@/lib/watchlist";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 afterEach(cleanup);
 
