@@ -27,6 +27,17 @@ const PAUSED_REASONS: Record<
     "A capital action changed the price scale after this alert was set",
 };
 
+// The refusals of an addition the person can act on; any other reads as a failure.
+const ADD_REFUSALS: Readonly<Partial<Record<string, string>>> = {
+  entry_limit_reached: "The list holds 500 instruments, the most it can.",
+  instrument_not_listed: "Not listed on any venue now.",
+};
+export const ADD_FAILED = "The instrument could not be added. Try again.";
+
+export function addRefusalText(reason: string | null | undefined): string {
+  return ADD_REFUSALS[reason ?? ""] ?? ADD_FAILED;
+}
+
 /** The list named in `?list=<id>`, else the default list, else the first kept list. */
 export function resolveWatchlist(
   watchlists: readonly Watchlist[],
