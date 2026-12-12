@@ -131,3 +131,32 @@ def test_the_other_venue_s_return_reads_its_own_previous_close(
 
     assert returns
     assert returns == {key: expected[key] for key in returns}
+
+
+def test_each_venue_figure_names_the_bars_it_measures_against(
+    seeded_models: psycopg.Connection,
+) -> None:
+    days: dict[tuple[str, str], list[date]] = defaultdict(list)
+    for isin, venue, day in seeded_models.execute(
+        "select isin, venue, trade_date from mart_adjusted_prices order by isin, venue, trade_date"
+    ):
+        days[(isin, venue)].append(day)
+    expected = {
+        (isin, venue, day): (
+            series[position - 1] if position >= 1 else None,
+            series[position - 21] if position >= 21 else None,
+        )
+        for (isin, venue), series in days.items()
+        for position, day in enumerate(series)
+    }
+
+    named = {
+        (isin, venue, day): (previous, month)
+        for isin, venue, day, previous, month in seeded_models.execute(
+            "select isin, venue, trade_date, previous_bar_date, month_bar_date"
+            " from mart_venue_daily_figures"
+        )
+    }
+
+    assert any(month is not None for _, month in named.values())
+    assert named == expected

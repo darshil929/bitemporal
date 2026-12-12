@@ -480,6 +480,16 @@ models:
       - name: return_1m
         data_type: double precision
         description: The adjusted close over the venue's one 21 bars earlier, less one.
+      - name: previous_bar_date
+        data_type: date
+        description: >
+          The day of the venue's previous bar, which the change and the 1-day return measure
+          against; before the market's previous session where the instrument skipped sessions.
+      - name: month_bar_date
+        data_type: date
+        description: >
+          The day of the venue's bar 21 bars earlier, which the 1-month return measures against;
+          missing until the series holds 21 earlier bars.
       - name: delivery_pct_1d
         data_type: double precision
         description: >
@@ -1074,6 +1084,25 @@ unit_tests:
         - {trade_date: "2026-10-07", close: "98.0000", change_1d: null, return_1d: null}
         - {trade_date: "2026-10-08", close: "100.0000", change_1d: "2", return_1d: "0.02040816326530612"}
         - {trade_date: "2026-10-09", close: "51.0000", change_1d: "1", return_1d: "0.02"}
+
+  - name: a_change_names_the_bar_it_measures_against
+    description: >
+      An instrument that skips a session at its venue measures its next change against its last
+      bar before the gap.
+    model: mart_venue_daily_figures
+    given:
+      - input: ref('int_continuous_prices')
+        rows:
+          - {isin: INE614R01014, venue: BSE, trade_date: "2026-12-01", close: 14.03,
+             close_as_traded: 14.03, adjustment_factor: 1, volume: 10}
+          - {isin: INE614R01014, venue: BSE, trade_date: "2026-12-04", close: 14.73,
+             close_as_traded: 14.73, adjustment_factor: 1, volume: 10}
+      - input: ref('int_applied_action_dates')
+        rows: []
+    expect:
+      rows:
+        - {trade_date: "2026-12-01", previous_bar_date: null, month_bar_date: null}
+        - {trade_date: "2026-12-04", previous_bar_date: "2026-12-01", month_bar_date: null}
 
   - name: a_delivery_share_needs_a_delivery_figure
     model: mart_venue_daily_figures
