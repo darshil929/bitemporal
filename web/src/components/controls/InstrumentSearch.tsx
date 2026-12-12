@@ -20,7 +20,7 @@ import { apiQueries } from "@/lib/api-client";
 
 // The API searches from two characters to 64, neither end a space.
 const SHORTEST_QUERY = 2;
-const LONGEST_QUERY = 64;
+export const LONGEST_QUERY = 64;
 // A query is sent once typing pauses, not on every key.
 const SETTLE_MS = 200;
 
@@ -40,6 +40,21 @@ function useSettled(value: string): string {
   }, [value]);
   return settled;
 }
+
+/** The matches for what is typed, asked once typing pauses and from two characters. */
+export function useInstrumentMatches(query: string) {
+  const asked = useSettled(query.trim());
+  const isAsking = asked.length >= SHORTEST_QUERY;
+  const matches = apiQueries.useQuery(
+    "get",
+    "/instruments",
+    { params: { query: { q: asked } } },
+    { enabled: isAsking, placeholderData: keepPreviousData },
+  );
+  return { ...matches, asked, isAsking };
+}
+
+export type InstrumentMatches = ReturnType<typeof useInstrumentMatches>;
 
 function isTyping(target: EventTarget | null): boolean {
   return (
@@ -61,14 +76,8 @@ export function InstrumentSearch({
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [isOpen, setOpen] = useState(false);
-  const asked = useSettled(query.trim());
-  const isAsking = asked.length >= SHORTEST_QUERY;
-  const { data, isError, isFetching, isPlaceholderData } = apiQueries.useQuery(
-    "get",
-    "/instruments",
-    { params: { query: { q: asked } } },
-    { enabled: isAsking, placeholderData: keepPreviousData },
-  );
+  const { asked, isAsking, data, isError, isFetching, isPlaceholderData } =
+    useInstrumentMatches(query);
 
   useEffect(() => {
     if (!shortcutKey) {
