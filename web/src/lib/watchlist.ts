@@ -38,6 +38,15 @@ export function addRefusalText(reason: string | null | undefined): string {
   return ADD_REFUSALS[reason ?? ""] ?? ADD_FAILED;
 }
 
+export const LIST_NAME_LENGTH = 80;
+export const LIST_NAME_NEEDED = "Enter a name";
+export const LIST_LIMIT_REACHED = "20 lists are kept already, the most allowed";
+export const LIST_NOT_SAVED = "The list could not be saved. Try again.";
+
+export function listNameTaken(name: string): string {
+  return `A list named “${name}” exists already`;
+}
+
 /** The list named in `?list=<id>`, else the default list, else the first kept list. */
 export function resolveWatchlist(
   watchlists: readonly Watchlist[],
