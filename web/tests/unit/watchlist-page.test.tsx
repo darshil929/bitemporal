@@ -25,7 +25,11 @@ const listOf = (id: number, name: string, is_default: boolean): Watchlist => ({
   entries: [],
 });
 
-const LISTS = [listOf(1, "Watchlist", true), listOf(2, "Core", false)];
+const CORE = {
+  ...listOf(2, "Core", false),
+  entries: [{ isin: "INE040A01034" } as Watchlist["entries"][number]],
+};
+const LISTS = [listOf(1, "Watchlist", true), CORE];
 
 const ROWS: WatchlistRows = {
   watchlist_id: 2,
@@ -50,6 +54,19 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/page-access", () => ({
   requireSession: async () => ({ role: api.role }),
 }));
+vi.mock("@/app/(app)/watchlist/AddInstrumentPopover", () => {
+  type Adding = { watchlistId: number | null; listedIsins: string[] };
+  const shown = ({ watchlistId, listedIsins }: Adding) =>
+    `${watchlistId}: ${listedIsins.join(" ")}`;
+  return {
+    AddInstrumentPopover: (props: Adding) => (
+      <div data-testid="add-popover">{shown(props)}</div>
+    ),
+    AddInstrumentField: (props: Adding) => (
+      <div data-testid="add-field">{shown(props)}</div>
+    ),
+  };
+});
 vi.mock("@/app/(app)/watchlist/WatchlistTable", () => ({
   WatchlistTable: ({ data }: { data: WatchlistRows }) => (
     <div data-testid="watchlist-table">
@@ -95,6 +112,7 @@ test("renders the selected list, previous-day note, and rows table", async () =>
     ),
   ).toBeDefined();
   expect(screen.getByTestId("watchlist-table").textContent).toBe("Core: 1");
+  expect(screen.getByTestId("add-popover").textContent).toBe("2: INE040A01034");
   expect(screen.queryByRole("link", { name: "Open the run" })).toBeNull();
 });
 
@@ -102,11 +120,15 @@ test("renders empty state for an empty list and for a person with no lists yet",
   api.rows = { ...ROWS, rows: [] };
   render(await WatchlistPage({ searchParams: Promise.resolve({ list: "2" }) }));
   expect(screen.getByText("No instruments in the Core list")).toBeDefined();
+  expect(screen.getByTestId("add-field").textContent).toBe("2: INE040A01034");
 
   cleanup();
   api.lists = [];
   render(await WatchlistPage({ searchParams: Promise.resolve({}) }));
   expect(screen.getByText("No instruments in the watchlist")).toBeDefined();
+  expect(
+    screen.getAllByTestId("add-popover").map((add) => add.textContent),
+  ).toEqual(["null: ", "null: "]);
   expect(screen.getByText("31 Dec 2025")).toBeDefined();
 });
 
