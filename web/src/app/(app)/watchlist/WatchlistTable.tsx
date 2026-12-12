@@ -14,13 +14,13 @@ import { PriceCell } from "@/components/values/PriceCell";
 import { StaleValue } from "@/components/values/StaleValue";
 import { formatDeliveryShare } from "@/lib/format";
 import {
-  formatAlertRule,
   pausedReasonText,
   watchlistFooterSummary,
   type WatchlistRow,
   type WatchlistRows,
 } from "@/lib/watchlist";
 
+import { AlertCell } from "./AlertCell";
 import { EntryMenu } from "./EntryMenu";
 import { VenueChip } from "./VenueChip";
 
@@ -183,17 +183,7 @@ const COLUMNS: readonly DataTableColumn<WatchlistRow>[] = [
   {
     key: "rule",
     header: "Alert",
-    cell: (row) => (
-      <span
-        className={
-          row.alert
-            ? "text-header font-normal text-text-muted"
-            : "text-header font-normal text-text-subtle"
-        }
-      >
-        {row.alert ? formatAlertRule(row.alert) : "No alert"}
-      </span>
-    ),
+    cell: (row) => <AlertCell row={row} />,
   },
   {
     key: "status",

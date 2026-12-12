@@ -8,8 +8,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { AlertCell } from "@/app/(app)/watchlist/AlertCell";
 import { EntryMenu } from "@/app/(app)/watchlist/EntryMenu";
-import { VenueChip, VenueMenus } from "@/app/(app)/watchlist/VenueChip";
+import { RowControls } from "@/app/(app)/watchlist/RowControls";
+import { VenueChip } from "@/app/(app)/watchlist/VenueChip";
+import type { WatchlistRow } from "@/lib/watchlist";
 
 const { push, refresh, remove } = vi.hoisted(() => ({
   push: vi.fn(),
@@ -30,18 +33,28 @@ vi.stubGlobal(
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
-// A row's venue chip and menu for Infosys on NSE, the menu opened.
+const INFOSYS = {
+  entry_id: 7,
+  isin: "INE009A01021",
+  venue: "NSE",
+  display_name: "INFOSYS LIMITED",
+  return_1d: -0.0038,
+  alert: null,
+} as WatchlistRow;
+
+// A row's venue chip, alert cell and menu for Infosys on NSE, the menu opened.
 function openMenu(venues: string[] = ["BSE", "NSE"]) {
   render(
-    <VenueMenus>
+    <RowControls>
       <VenueChip entryId={7} venue="NSE" venues={venues} primaryVenue="NSE" />
+      <AlertCell row={INFOSYS} />
       <EntryMenu
         entryId={7}
         isin="INE009A01021"
         displayName="INFOSYS LIMITED"
         canChangeVenue={venues.length > 1}
       />
-    </VenueMenus>,
+    </RowControls>,
   );
   fireEvent.keyDown(
     screen.getByRole("button", { name: "Actions for INFOSYS LIMITED" }),
@@ -59,12 +72,14 @@ function itemsOf(menu: HTMLElement) {
 test("the row menu opens the instrument and offers Change venue only with another venue", () => {
   expect(itemsOf(openMenu(["NSE"]))).toEqual([
     "Open instrument",
+    "Edit alert",
     "Remove from list",
   ]);
   cleanup();
   const menu = openMenu();
   expect(itemsOf(menu)).toEqual([
     "Open instrument",
+    "Edit alert",
     "Change venue",
     "Remove from list",
   ]);
@@ -88,6 +103,18 @@ test("Change venue opens the row's venue menu", async () => {
   expect(
     screen.getAllByRole("menuitemradio").map((choice) => choice.textContent),
   ).toEqual(["NSEPrimary, larger turnover", "BSE"]);
+});
+
+test("Edit alert opens the row's alert editor", async () => {
+  fireEvent.click(
+    within(openMenu()).getByRole("menuitem", { name: "Edit alert" }),
+  );
+
+  expect(
+    await screen.findByText("Alert for INFOSYS LIMITED, NSE"),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: "Move beyond" })).toBeDefined();
+  expect(screen.queryByRole("menu")).toBeNull();
 });
 
 test("Remove from list ends the entry and reads the page again; a failure says so", async () => {
