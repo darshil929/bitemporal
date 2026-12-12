@@ -1,8 +1,14 @@
 "use client";
 
-import { ChevronDown, TriangleAlert } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useState,
+  useTransition,
+} from "react";
 
 import {
   DropdownMenu,
@@ -12,10 +18,27 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/controls/DropdownMenu";
+import { FormAlert } from "@/components/layout/FormAlert";
 import { apiClient } from "@/lib/api-client";
 
 const VENUE_NOTE = "Close, change and the alert read from the selected venue.";
 const CHANGE_FAILED = "The venue could not be changed. Try again.";
+
+// The entry whose venue menu is open, shared by a table's rows so a row's other controls can open it.
+const OpenVenueMenu = createContext<
+  [number | null, (entryId: number | null) => void] | null
+>(null);
+
+export function VenueMenus({ children }: Readonly<{ children: ReactNode }>) {
+  const openFor = useState<number | null>(null);
+  return <OpenVenueMenu value={openFor}>{children}</OpenVenueMenu>;
+}
+
+/** Opens the venue menu of an entry inside the same `VenueMenus`. */
+export function useOpenVenueMenu(): (entryId: number) => void {
+  const shared = useContext(OpenVenueMenu);
+  return (entryId) => shared?.[1](entryId);
+}
 
 type VenueChipProps = Readonly<{
   entryId: number;
@@ -29,7 +52,11 @@ type VenueChipProps = Readonly<{
 // its alert, so the page is read again.
 function VenueMenu({ entryId, venue, venues, primaryVenue }: VenueChipProps) {
   const router = useRouter();
-  const [isOpen, setOpen] = useState(false);
+  const shared = useContext(OpenVenueMenu);
+  const [isOpenHere, setOpenHere] = useState(false);
+  const isOpen = shared ? shared[0] === entryId : isOpenHere;
+  const setOpen = (open: boolean) =>
+    shared ? shared[1](open ? entryId : null) : setOpenHere(open);
   const [error, setError] = useState<string | null>(null);
   const [isChanging, startChanging] = useTransition();
   const choices = [...venues].sort(
@@ -94,18 +121,7 @@ function VenueMenu({ entryId, venue, venues, primaryVenue }: VenueChipProps) {
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
-        {error ? (
-          <p
-            role="alert"
-            className="flex items-start gap-1.5 px-2 pt-1 text-header leading-[1.4] font-normal text-flag"
-          >
-            <TriangleAlert
-              aria-hidden="true"
-              className="mt-0.5 size-3.5 shrink-0"
-            />
-            {error}
-          </p>
-        ) : null}
+        {error ? <FormAlert className="px-2 pt-1">{error}</FormAlert> : null}
         <DropdownMenuNote>{VENUE_NOTE}</DropdownMenuNote>
       </DropdownMenuContent>
     </DropdownMenu>

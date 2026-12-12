@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, TriangleAlert } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 
@@ -11,6 +11,7 @@ import {
   useInstrumentMatches,
 } from "@/components/controls/InstrumentSearch";
 import { SearchField } from "@/components/controls/SearchField";
+import { FormAlert } from "@/components/layout/FormAlert";
 import { Refetch } from "@/components/layout/Refetch";
 import { NoteChip } from "@/components/status/NoteChip";
 import { VenueBadge } from "@/components/status/VenueBadge";
@@ -125,18 +126,7 @@ function AddResults({
           ))}
         </ul>
       </Refetch>
-      {error ? (
-        <p
-          role="alert"
-          className="flex items-start gap-1.5 px-2 text-header leading-[1.4] font-normal text-flag"
-        >
-          <TriangleAlert
-            aria-hidden="true"
-            className="mt-0.5 size-3.5 shrink-0"
-          />
-          {error}
-        </p>
-      ) : null}
+      {error ? <FormAlert className="px-2">{error}</FormAlert> : null}
     </>
   );
 }
