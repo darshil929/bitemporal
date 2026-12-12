@@ -92,6 +92,7 @@ const COLUMNS: readonly DataTableColumn<WatchlistRow>[] = [
     width: "92px",
     cell: (row) => (
       <VenueChip
+        entryId={row.entry_id}
         venue={row.venue}
         venues={row.venues}
         primaryVenue={row.primary_venue}
