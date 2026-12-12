@@ -16,7 +16,7 @@ import {
   watchlistHref,
 } from "@/lib/watchlist";
 
-import { ListNameDialog } from "./ListDialogs";
+import { DeleteListDialog, ListNameDialog } from "./ListDialogs";
 
 type ListSelectProps = Readonly<{
   watchlists: readonly Watchlist[];
@@ -24,10 +24,12 @@ type ListSelectProps = Readonly<{
 }>;
 
 // Switches between the person's watchlists through the URL query parameter; its foot creates a list
-// and renames the one shown.
+// and renames or deletes the one shown.
 export function ListSelect({ watchlists, selected }: ListSelectProps) {
   const router = useRouter();
-  const [dialog, setDialog] = useState<"new" | "rename" | null>(null);
+  const [dialog, setDialog] = useState<"new" | "rename" | "delete" | null>(
+    null,
+  );
   const label = selected?.name ?? DEFAULT_LIST_NAME;
   const close = () => setDialog(null);
   return (
@@ -59,9 +61,14 @@ export function ListSelect({ watchlists, selected }: ListSelectProps) {
           New list…
         </DropdownMenuItem>
         {selected ? (
-          <DropdownMenuItem onSelect={() => setDialog("rename")}>
-            Rename list…
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuItem onSelect={() => setDialog("rename")}>
+              Rename list…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setDialog("delete")}>
+              Delete list
+            </DropdownMenuItem>
+          </>
         ) : null}
       </Select>
       {dialog === "new" || (dialog === "rename" && selected) ? (
@@ -69,6 +76,9 @@ export function ListSelect({ watchlists, selected }: ListSelectProps) {
           renaming={dialog === "rename" ? selected : null}
           onClose={close}
         />
+      ) : null}
+      {dialog === "delete" && selected ? (
+        <DeleteListDialog list={selected} onClose={close} />
       ) : null}
     </>
   );
