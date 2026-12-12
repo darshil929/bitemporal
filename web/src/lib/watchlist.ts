@@ -5,6 +5,7 @@ import {
   formatCount,
   formatDeliveryShare,
   formatPrice,
+  formatReturn,
 } from "@/lib/format";
 
 export type Watchlist = components["schemas"]["WatchlistResponse"];
@@ -13,6 +14,7 @@ export type WatchlistRow = components["schemas"]["WatchlistRowResponse"];
 export type WatchlistAlert = components["schemas"]["AlertResponse"];
 export type WatchlistVerdict = components["schemas"]["VerdictResponse"];
 export type WatchlistQuery = Readonly<{ list?: string | string[] }>;
+export type AlertRule = WatchlistAlert["rule"];
 
 export const DEFAULT_LIST_NAME = "Watchlist";
 export const ALERT_EVALUATION_NOTE =
@@ -91,6 +93,71 @@ export function formatAlertRule(alert: WatchlistAlert): string {
     case "spread_above":
       return `Spread above ${asText(formatBps(alert.threshold))}`;
   }
+}
+
+export const ALERT_RULES: Readonly<Record<AlertRule, string>> = {
+  move_beyond: "Move beyond",
+  close_above: "Close above",
+  close_below: "Close below",
+  delivery_above: "Delivery above",
+  delivery_below: "Delivery below",
+  spread_above: "Spread above",
+};
+export const ALERT_NOT_SAVED = "The alert could not be saved. Try again.";
+export const ALERT_NOT_REMOVED = "The alert could not be removed. Try again.";
+
+/** A stored threshold as the editor's field shows it: a move in percent, the rest in their unit. */
+export function thresholdText({ rule, threshold }: WatchlistAlert): string {
+  if (rule === "move_beyond") {
+    return (threshold * 100).toFixed(2);
+  }
+  return rule.startsWith("close") ? threshold.toFixed(2) : String(threshold);
+}
+
+/** The threshold the API stores for what was typed, a move's percent given as a fraction. */
+export function parseThreshold(
+  rule: AlertRule,
+  typed: string,
+): { threshold: number } | { refusal: string } {
+  const value = Number(typed.trim().replaceAll(",", ""));
+  if (typed.trim() === "" || !Number.isFinite(value) || value <= 0) {
+    return { refusal: "Enter a number above 0" };
+  }
+  if (rule.startsWith("delivery") && value >= 100) {
+    return { refusal: "A delivery threshold is below 100%" };
+  }
+  return { threshold: rule === "move_beyond" ? value / 100 : value };
+}
+
+// The figure a rule judges on the row's own session, named and formatted.
+function judgedFigure(rule: AlertRule, row: WatchlistRow): string | null {
+  switch (rule) {
+    case "move_beyond":
+      return row.return_1d === null
+        ? null
+        : `move is ${asText(formatReturn(row.return_1d))}`;
+    case "close_above":
+    case "close_below":
+      return row.close === null
+        ? null
+        : `close is ${asText(formatPrice(row.close))}`;
+    case "delivery_above":
+    case "delivery_below":
+      return row.delivery_pct_1d === null
+        ? null
+        : `delivery is ${asText(formatDeliveryShare(row.delivery_pct_1d))}`;
+    case "spread_above":
+      return row.venue_spread_bps === null
+        ? null
+        : `spread is ${asText(formatBps(row.venue_spread_bps))}`;
+  }
+}
+
+/** Where a rule is judged, then today's figure for it while the row's figures are current. */
+export function alertHelp(rule: AlertRule, row: WatchlistRow): string {
+  const judged = `Evaluated on the ${row.venue} close of each session the venue publishes.`;
+  const figure = row.is_stale ? null : judgedFigure(rule, row);
+  return figure ? `${judged} Today's ${figure}.` : judged;
 }
 
 export function pausedReasonText(

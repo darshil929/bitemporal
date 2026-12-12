@@ -27,6 +27,8 @@ type TextFieldProps = Omit<ComponentProps<"input">, "aria-label"> & {
   label: string;
   /** A unit after the value, inside the field. */
   unit?: string;
+  /** A unit before the value, such as a currency symbol. */
+  prefix?: string;
   isInvalid?: boolean;
 };
 
@@ -34,6 +36,7 @@ type TextFieldProps = Omit<ComponentProps<"input">, "aria-label"> & {
 export function TextField({
   label,
   unit,
+  prefix,
   isInvalid = false,
   readOnly,
   className,
@@ -47,6 +50,7 @@ export function TextField({
         className,
       )}
     >
+      {prefix ? <span className="text-text-subtle">{prefix}</span> : null}
       <input
         aria-label={label}
         aria-invalid={isInvalid || undefined}
