@@ -15,7 +15,7 @@ import { IconButton } from "@/components/controls/IconButton";
 import { FormAlert } from "@/components/layout/FormAlert";
 import { apiClient } from "@/lib/api-client";
 
-import { useOpenVenueMenu } from "./VenueChip";
+import { type RowControl, useOpenRowControl } from "./RowControls";
 
 const REMOVE_FAILED = "The entry could not be removed. Try again.";
 
@@ -27,8 +27,8 @@ type EntryMenuProps = Readonly<{
   canChangeVenue: boolean;
 }>;
 
-// A row's actions. Removal ends the entry at once, its history kept; Change venue opens the row's
-// venue menu once this one has closed and given up focus.
+// A row's actions. Removal ends the entry at once, its history kept; Edit alert and Change venue open
+// the row's alert editor or venue menu once this one has closed and given up focus.
 export function EntryMenu({
   entryId,
   isin,
@@ -36,8 +36,8 @@ export function EntryMenu({
   canChangeVenue,
 }: EntryMenuProps) {
   const router = useRouter();
-  const openVenueMenu = useOpenVenueMenu();
-  const isChangingVenue = useRef(false);
+  const openRowControl = useOpenRowControl();
+  const opening = useRef<RowControl | null>(null);
   const [isOpen, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isRemoving, startRemoving] = useTransition();
@@ -82,20 +82,28 @@ export function EntryMenu({
         aria-busy={isRemoving}
         className="w-[200px] min-w-[200px]"
         onCloseAutoFocus={(event) => {
-          if (isChangingVenue.current) {
-            isChangingVenue.current = false;
+          const control = opening.current;
+          if (control) {
+            opening.current = null;
             event.preventDefault();
-            openVenueMenu(entryId);
+            openRowControl(entryId, control);
           }
         }}
       >
         <DropdownMenuItem onSelect={() => router.push(`/instrument/${isin}`)}>
           Open instrument
         </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            opening.current = "alert";
+          }}
+        >
+          Edit alert
+        </DropdownMenuItem>
         {canChangeVenue ? (
           <DropdownMenuItem
             onSelect={() => {
-              isChangingVenue.current = true;
+              opening.current = "venue";
             }}
           >
             Change venue
