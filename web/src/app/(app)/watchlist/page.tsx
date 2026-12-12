@@ -1,7 +1,3 @@
-import { Plus } from "lucide-react";
-
-import { Button } from "@/components/controls/Button";
-import { SearchField } from "@/components/controls/SearchField";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { PageFooter } from "@/components/layout/PageFooter";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -17,6 +13,10 @@ import {
   type WatchlistQuery,
 } from "@/lib/watchlist";
 
+import {
+  AddInstrumentField,
+  AddInstrumentPopover,
+} from "./AddInstrumentPopover";
 import { ListSelect } from "./ListSelect";
 import { WatchlistTable } from "./WatchlistTable";
 
@@ -57,6 +57,10 @@ export default async function WatchlistPage({
     data?.published_day ?? status.data?.published_day ?? null;
   const previousDay = data?.previous_day ?? null;
   const listName = selected?.name ?? DEFAULT_LIST_NAME;
+  const adding = {
+    watchlistId: selected?.id ?? null,
+    listedIsins: selected?.entries.map((entry) => entry.isin) ?? [],
+  };
   return (
     <>
       <PageHeader
@@ -64,10 +68,7 @@ export default async function WatchlistPage({
         leading={
           <>
             <ListSelect watchlists={lists.data} selected={selected} />
-            <Button kind="primary" type="button">
-              <Plus aria-hidden="true" />
-              Add instrument
-            </Button>
+            <AddInstrumentPopover {...adding} />
           </>
         }
         trailing={
@@ -97,15 +98,8 @@ export default async function WatchlistPage({
             text="Add an instrument to follow its daily change against the previous complete trading day, on either venue it trades at, with an optional alert."
             action={
               <div className="flex gap-2">
-                <SearchField
-                  label="Search instruments"
-                  placeholder="Search name, symbol or ISIN"
-                  className="w-80"
-                />
-                <Button kind="primary" type="button">
-                  <Plus aria-hidden="true" />
-                  Add instrument
-                </Button>
+                <AddInstrumentField {...adding} />
+                <AddInstrumentPopover {...adding} />
               </div>
             }
           />

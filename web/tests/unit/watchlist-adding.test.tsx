@@ -8,7 +8,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { AddInstrumentPopover } from "@/app/(app)/watchlist/AddInstrumentPopover";
+import {
+  AddInstrumentField,
+  AddInstrumentPopover,
+} from "@/app/(app)/watchlist/AddInstrumentPopover";
 import { QueryProvider } from "@/components/layout/QueryProvider";
 
 // The client takes fetch and Request when created, so both are replaced before it loads; the test
@@ -170,4 +173,28 @@ test("a refused or failed addition says why, and one listed already reads the pa
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   expect(screen.queryByRole("alert")).toBeNull();
   expect(posted).toHaveLength(5);
+});
+
+test("the empty list's own field shows its matches under it, each added to the list shown", async () => {
+  serve(answer({ id: 3 }, 201));
+  render(
+    <QueryProvider>
+      <AddInstrumentField watchlistId={2} listedIsins={[HDFC_BANK]} />
+    </QueryProvider>,
+  );
+  const field = screen.getByRole("searchbox", { name: "Search instruments" });
+
+  field.focus();
+  fireEvent.change(field, { target: { value: "hdfc" } });
+  const matches = await screen.findByRole("list", { name: "Matches" });
+  expect(within(matches).getByText("In this list")).toBeDefined();
+  expect(document.activeElement).toBe(field);
+  fireEvent.click(
+    within(matches).getByRole("button", {
+      name: "Add HDFC Life Insurance Company Ltd",
+    }),
+  );
+
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(posted).toEqual([{ isin: HDFC_LIFE, watchlist_id: 2 }]);
 });
