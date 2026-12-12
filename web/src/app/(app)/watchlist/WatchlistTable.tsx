@@ -1,4 +1,3 @@
-import { MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 
 import { Tooltip } from "@/components/layout/Tooltip";
@@ -22,6 +21,7 @@ import {
   type WatchlistRows,
 } from "@/lib/watchlist";
 
+import { EntryMenu } from "./EntryMenu";
 import { VenueChip } from "./VenueChip";
 
 function InstrumentSummary({ row }: Readonly<{ row: WatchlistRow }>) {
@@ -206,10 +206,12 @@ const COLUMNS: readonly DataTableColumn<WatchlistRow>[] = [
     header: "",
     width: "40px",
     align: "end",
-    cell: () => (
-      <MoreHorizontal
-        aria-hidden="true"
-        className="ml-auto size-4 text-text-subtle"
+    cell: (row) => (
+      <EntryMenu
+        entryId={row.entry_id}
+        isin={row.isin}
+        displayName={row.display_name ?? row.isin}
+        canChangeVenue={row.venues.length > 1}
       />
     ),
   },
