@@ -6,6 +6,7 @@ import { type FormEvent, useState } from "react";
 import { Button } from "@/components/controls/Button";
 import { FormField } from "@/components/controls/FormField";
 import { PasswordField } from "@/components/controls/PasswordField";
+import { FormAlert } from "@/components/layout/FormAlert";
 import {
   PASSWORD_NOT_SAVED,
   passwordChangeErrors,
@@ -13,7 +14,7 @@ import {
 import { apiClient } from "@/lib/api-client";
 import { PASSWORDS_DIFFER } from "@/lib/password-rule";
 
-import { AccountCard, FormAlert, SavedMark } from "./AccountCard";
+import { AccountCard, SavedMark } from "./AccountCard";
 
 type Errors = Readonly<{ current?: string; new?: string; again?: string }>;
 type ChangeState = "idle" | "busy" | "saved" | "failed";

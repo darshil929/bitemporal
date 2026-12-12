@@ -18,6 +18,7 @@ import {
   AddInstrumentPopover,
 } from "./AddInstrumentPopover";
 import { ListSelect } from "./ListSelect";
+import { VenueMenus } from "./VenueChip";
 import { WatchlistTable } from "./WatchlistTable";
 
 type WatchlistPageProps = Readonly<{
@@ -90,7 +91,9 @@ export default async function WatchlistPage({
         />
       ) : null}
       {data && data.rows.length > 0 ? (
-        <WatchlistTable data={data} />
+        <VenueMenus>
+          <WatchlistTable data={data} />
+        </VenueMenus>
       ) : (
         <div className="rounded-sm border border-border bg-surface-raised p-card">
           <EmptyState

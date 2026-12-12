@@ -6,6 +6,7 @@ import { type FormEvent, useState } from "react";
 import { Button } from "@/components/controls/Button";
 import { FormField } from "@/components/controls/FormField";
 import { TextField } from "@/components/controls/TextField";
+import { FormAlert } from "@/components/layout/FormAlert";
 import {
   DISPLAY_NAME_NEEDED,
   DISPLAY_NAME_NOT_SAVED,
@@ -14,7 +15,7 @@ import {
 import { apiClient } from "@/lib/api-client";
 import { ROLE_LABELS } from "@/lib/user-management";
 
-import { AccountCard, FormAlert, SavedMark } from "./AccountCard";
+import { AccountCard, SavedMark } from "./AccountCard";
 
 const NAME_LENGTH = 80;
 const CHANGED_BY_ADMIN = "Changed by an admin";

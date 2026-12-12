@@ -1,4 +1,4 @@
-import { Check, TriangleAlert } from "lucide-react";
+import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 
 // A form card of the account page, its title at the size the form cards are drawn at.
@@ -23,17 +23,5 @@ export function SavedMark() {
       <Check aria-hidden="true" strokeWidth={2.5} className="size-3" />
       Saved
     </span>
-  );
-}
-
-export function FormAlert({ children }: Readonly<{ children: ReactNode }>) {
-  return (
-    <p
-      role="alert"
-      className="flex items-start gap-1.5 text-header leading-[1.4] font-normal text-flag"
-    >
-      <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-      {children}
-    </p>
   );
 }
