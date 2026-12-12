@@ -6,13 +6,16 @@ import { type FormEvent, useId, useState } from "react";
 import { Button } from "@/components/controls/Button";
 import { FormField } from "@/components/controls/FormField";
 import { TextField } from "@/components/controls/TextField";
+import { ConfirmDialog } from "@/components/layout/ConfirmDialog";
 import { Dialog, DialogActions } from "@/components/layout/Dialog";
 import { apiClient } from "@/lib/api-client";
 import {
   LIST_LIMIT_REACHED,
   LIST_NAME_LENGTH,
   LIST_NAME_NEEDED,
+  LIST_NOT_DELETED,
   LIST_NOT_SAVED,
+  listDeletionChanges,
   listNameTaken,
   type Watchlist,
   watchlistHref,
@@ -127,5 +130,48 @@ export function ListNameDialog({
         </FormField>
       </form>
     </Dialog>
+  );
+}
+
+// Deleting a list ends its entries and their alerts; the default list opens afterwards.
+export function DeleteListDialog({
+  list,
+  onClose,
+}: ListDialogProps & Readonly<{ list: Watchlist }>) {
+  const router = useRouter();
+  const [isBusy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    const answer = await apiClient
+      .DELETE("/watchlists/{watchlist_id}", {
+        params: { path: { watchlist_id: list.id } },
+      })
+      .catch(() => null);
+    setBusy(false);
+    if (!answer?.response.ok) {
+      setError(LIST_NOT_DELETED);
+      return;
+    }
+    onClose();
+    router.push("/watchlist");
+    router.refresh();
+  }
+
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => (open ? null : onClose())}
+      title={`Delete the ${list.name} list?`}
+      description="The list leaves the List menu. The history of its entries is kept."
+      changes={listDeletionChanges(list)}
+      confirmLabel="Delete list"
+      busyLabel="Deleting"
+      isBusy={isBusy}
+      error={error}
+      onConfirm={remove}
+    />
   );
 }

@@ -1,6 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import WatchlistError from "@/app/(app)/watchlist/error";
 import WatchlistLoading from "@/app/(app)/watchlist/loading";
 import WatchlistPage from "@/app/(app)/watchlist/page";
 import type { DataStatus } from "@/lib/data-status";
@@ -183,4 +184,18 @@ test("renders failed and stale sync banners, linking admins to data status", asy
 test("renders a five-row loading skeleton", () => {
   render(<WatchlistLoading />);
   expect(screen.getByRole("status").textContent).toContain("Loading watchlist");
+});
+
+test("a failed read says so and retries the page's reads", () => {
+  const retry = vi.fn();
+  render(<WatchlistError error={new Error("503")} unstable_retry={retry} />);
+
+  expect(screen.getByText("The watchlist could not be loaded")).toBeDefined();
+  expect(
+    screen.getByText(
+      "The request to the API failed. Figures shown elsewhere on the page are unaffected.",
+    ),
+  ).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(retry).toHaveBeenCalledOnce();
 });

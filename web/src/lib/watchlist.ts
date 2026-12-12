@@ -44,9 +44,22 @@ export const LIST_NAME_LENGTH = 80;
 export const LIST_NAME_NEEDED = "Enter a name";
 export const LIST_LIMIT_REACHED = "20 lists are kept already, the most allowed";
 export const LIST_NOT_SAVED = "The list could not be saved. Try again.";
+export const LIST_NOT_DELETED = "The list could not be deleted. Try again.";
 
 export function listNameTaken(name: string): string {
   return `A list named “${name}” exists already`;
+}
+
+/** What deleting a list ends: its entries, and the alerts any of them carries. */
+export function listDeletionChanges(list: Watchlist): string[] {
+  const count = list.entries.length;
+  if (count === 0) {
+    return [];
+  }
+  const entries = `Ends its ${formatCount(count)} ${count === 1 ? "entry" : "entries"}`;
+  return list.entries.some((entry) => entry.alert)
+    ? [entries, "Ends the alerts set on them"]
+    : [entries];
 }
 
 /** The list named in `?list=<id>`, else the default list, else the first kept list. */

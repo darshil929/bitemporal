@@ -9,17 +9,18 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ListSelect } from "@/app/(app)/watchlist/ListSelect";
-import type { Watchlist } from "@/lib/watchlist";
+import { listDeletionChanges, type Watchlist } from "@/lib/watchlist";
 
-const { push, refresh, post, patch } = vi.hoisted(() => ({
+const { push, refresh, post, patch, remove } = vi.hoisted(() => ({
   push: vi.fn(),
   refresh: vi.fn(),
   post: vi.fn(),
   patch: vi.fn(),
+  remove: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 vi.mock("@/lib/api-client", () => ({
-  apiClient: { POST: post, PATCH: patch },
+  apiClient: { POST: post, PATCH: patch, DELETE: remove },
 }));
 vi.stubGlobal(
   "ResizeObserver",
@@ -69,12 +70,13 @@ function submitName(dialog: HTMLElement, name: string, action: string) {
   fireEvent.click(within(dialog).getByRole("button", { name: action }));
 }
 
-test("the List menu's foot creates a list, and renames the one shown", () => {
+test("the List menu's foot creates a list, and renames or deletes the one shown", () => {
   expect(chooseFromListMenu("New list…", null)).toEqual(["New list…"]);
   cleanup();
   expect(chooseFromListMenu("New list…", LISTS[1])).toEqual([
     "New list…",
     "Rename list…",
+    "Delete list",
   ]);
 });
 
@@ -130,6 +132,48 @@ test("Rename list saves the shown list's new name, a taken name or a failure sai
   expect(patch).toHaveBeenLastCalledWith("/watchlists/{watchlist_id}", {
     params: { path: { watchlist_id: 2 } },
     body: { name: "Core holdings" },
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("deleting a list names what it ends", () => {
+  const entry = (alert: boolean) =>
+    ({ alert: alert ? {} : null }) as Watchlist["entries"][number];
+  const holding = (...alerts: boolean[]) => ({
+    ...LISTS[1],
+    entries: alerts.map(entry),
+  });
+
+  expect(listDeletionChanges(LISTS[1])).toEqual([]);
+  expect(listDeletionChanges(holding(false))).toEqual(["Ends its 1 entry"]);
+  expect(listDeletionChanges(holding(false, true, false))).toEqual([
+    "Ends its 3 entries",
+    "Ends the alerts set on them",
+  ]);
+});
+
+test("Delete list confirms, ends the list and opens the default one; a failure says so", async () => {
+  remove
+    .mockResolvedValueOnce({ response: { ok: false } })
+    .mockResolvedValueOnce({ response: { ok: true } });
+  chooseFromListMenu("Delete list", LISTS[1]);
+  const dialog = screen.getByRole("dialog", { name: "Delete the Core list?" });
+  expect(
+    within(dialog).getByText(
+      "The list leaves the List menu. The history of its entries is kept.",
+    ),
+  ).toBeDefined();
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete list" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    "The list could not be deleted. Try again.",
+  );
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete list" }));
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/watchlist"));
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(remove).toHaveBeenLastCalledWith("/watchlists/{watchlist_id}", {
+    params: { path: { watchlist_id: 2 } },
   });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
