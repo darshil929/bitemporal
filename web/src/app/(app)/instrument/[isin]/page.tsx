@@ -24,7 +24,7 @@ type InstrumentPageProps = Readonly<{
 }>;
 
 // One instrument at one venue over a range: its close as traded, its adjusted chart and its key
-// figures, the venue and range carried in the address.
+// figures, the venue, range and overlays carried in the address.
 export default async function InstrumentPage({
   params,
   searchParams,
@@ -79,7 +79,11 @@ export default async function InstrumentPage({
           <Banner tone="flag">{unhandledNotice}</Banner>
         ) : null}
         <div className="grid grid-cols-1 items-start gap-section xl:grid-cols-[minmax(0,1fr)_360px]">
-          <PriceChart history={prices.data} actions={actions.data} />
+          <PriceChart
+            history={prices.data}
+            actions={actions.data}
+            indicators={view.indicators}
+          />
           <KeyFiguresCard day={day.data} isSingleListed={singleVenue} />
         </div>
       </div>

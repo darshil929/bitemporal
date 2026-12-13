@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import InstrumentLoading from "@/app/(app)/instrument/[isin]/loading";
@@ -113,13 +119,31 @@ const api = vi.hoisted(() => ({
   lastCompleteDay: "2025-12-31" as string | null,
 }));
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  },
+);
 vi.mock("@/lib/page-access", () => ({ requireSession: async () => ({}) }));
 vi.mock("@/components/controls/InstrumentSearch", () => ({
   InstrumentSearch: () => <input aria-label="Search instruments" />,
 }));
 vi.mock("@/components/charts/PriceChart", () => ({
-  PriceChart: ({ history }: { history: { venue: string; range: string } }) => (
-    <div data-testid="price-chart">{`${history.venue} ${history.range}`}</div>
+  PriceChart: ({
+    history,
+    indicators,
+  }: {
+    history: { venue: string; range: string };
+    indicators?: string[];
+  }) => (
+    <div data-testid="price-chart">
+      {[history.venue, history.range, ...(indicators ?? [])].join(" ")}
+    </div>
   ),
 }));
 vi.mock("@/lib/server-api-client", () => ({
@@ -213,11 +237,37 @@ test("the primary venue and six months show by default, each link keeping the ot
   expect(screen.getByTestId("price-chart").textContent).toBe("NSE 6M");
   expect(hrefOf("BSE", "Venue")).toBe(`/instrument/${ISIN}?venue=BSE&range=6M`);
   expect(hrefOf("1Y", "Range")).toBe(`/instrument/${ISIN}?venue=NSE&range=1Y`);
+  expect(screen.getByRole("button", { name: /^Indicators/ }).textContent).toBe(
+    "Indicators None",
+  );
   expect(
     screen.getByText(
       "Chart adjusted for splits and bonuses. Close and key figures as traded.",
     ),
   ).toBeTruthy();
+});
+
+test("the overlays the address names reach the chart, every link keeps them, and the select changes them", async () => {
+  await openPage({ range: "1Y", indicators: "sma_50,rsi_14,sma_20" });
+
+  expect(screen.getByTestId("price-chart").textContent).toBe(
+    "NSE 1Y sma_20 sma_50",
+  );
+  expect(hrefOf("BSE", "Venue")).toBe(
+    `/instrument/${ISIN}?venue=BSE&range=1Y&indicators=sma_20,sma_50`,
+  );
+  const select = screen.getByRole("button", { name: /^Indicators/ });
+  expect(select.textContent).toBe("Indicators SMA 20, SMA 50");
+
+  fireEvent.keyDown(select, { key: "Enter" });
+  fireEvent.click(
+    screen.getByRole("menuitemcheckbox", { name: "Bollinger 20, 2" }),
+  );
+
+  expect(push).toHaveBeenCalledWith(
+    `/instrument/${ISIN}?venue=NSE&range=1Y&indicators=sma_20,sma_50,bollinger_20`,
+    { scroll: false },
+  );
 });
 
 test.each([

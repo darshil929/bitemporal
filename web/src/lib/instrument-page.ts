@@ -5,6 +5,7 @@ import {
 } from "@/components/controls/DateRange";
 import type { components } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { addressIndicators, type Indicator } from "@/lib/indicators";
 
 export type Instrument = components["schemas"]["InstrumentResponse"];
 export type Listing = Instrument["listings"][number];
@@ -14,6 +15,7 @@ export type Venue = Instrument["venues"][number];
 export type InstrumentView = Readonly<{
   venue: Venue;
   range: PriceRange;
+  indicators: readonly Indicator[];
   showAllActions: boolean;
 }>;
 export type AddressQuery = Record<string, string | string[] | undefined>;
@@ -64,7 +66,7 @@ export function currentListing(
   )[0];
 }
 
-// The venue, range and action list choice the address names, falling back to defaults.
+// The venue, range, overlays and action list choice the address names, falling back to defaults.
 export function instrumentView(
   instrument: Instrument,
   query: AddressQuery,
@@ -75,13 +77,18 @@ export function instrumentView(
     range:
       PRICE_RANGES.find((range) => range === query.range) ??
       DEFAULT_PRICE_RANGE,
+    indicators: addressIndicators(query.indicators),
     showAllActions: query.actions === "all",
   };
 }
 
 export function instrumentAddress(isin: string, view: InstrumentView): string {
   const base = `/instrument/${isin}?venue=${view.venue}&range=${view.range}`;
-  return view.showAllActions ? `${base}&actions=all` : base;
+  const overlays =
+    view.indicators.length > 0
+      ? `&indicators=${view.indicators.join(",")}`
+      : "";
+  return `${base}${overlays}${view.showAllActions ? "&actions=all" : ""}`;
 }
 
 // The files the key figures were read from, named as the venues publish them.
