@@ -22,7 +22,9 @@ class KeyFiguresResponse(BaseModel):
     change and return on the adjusted series, its delivery share, the spread to the other venue and
     whether it diverged, the venue's verdict on the day, whether the day is older than the published
     one and by how many of the venue's complete trading days, and the sources read. Every figure is
-    absent where the instrument never traded there."""
+    absent where the instrument never traded there. `change_since` is the session the change and
+    return are measured from, given only where the instrument skipped some of the venue's sessions
+    since it."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -42,6 +44,7 @@ class KeyFiguresResponse(BaseModel):
     trade_count: int | None
     change_1d: float | None
     return_1d: float | None
+    change_since: date | None
     delivery_pct_1d: float | None
     venue_spread_bps: float | None
     is_diverging: bool | None

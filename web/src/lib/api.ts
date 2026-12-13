@@ -1390,11 +1390,15 @@ export interface components {
          *     change and return on the adjusted series, its delivery share, the spread to the other venue and
          *     whether it diverged, the venue's verdict on the day, whether the day is older than the published
          *     one and by how many of the venue's complete trading days, and the sources read. Every figure is
-         *     absent where the instrument never traded there.
+         *     absent where the instrument never traded there. `change_since` is the session the change and
+         *     return are measured from, given only where the instrument skipped some of the venue's sessions
+         *     since it.
          */
         KeyFiguresResponse: {
             /** Change 1D */
             change_1d: number | null;
+            /** Change Since */
+            change_since: string | null;
             /** Close */
             close: number | null;
             /** Delivery Pct 1D */
@@ -2527,12 +2531,16 @@ export interface components {
          *     the instrument is listed on now, in alphabetical order. Returns are fractions of the previous
          *     close on adjusted prices, delivery a percent of the volume, the spread basis points between the
          *     venues' closes; `is_stale` where the venue held a later session, `superseded_by` the ISIN that
-         *     took a replaced one over, `verdict` null until the alert is first judged.
+         *     took a replaced one over, `verdict` null until the alert is first judged. `change_since` is the
+         *     session the change and 1D are measured from and `return_1m_since` the one the 1M is, each given
+         *     only where the instrument skipped some of the venue's sessions since it.
          */
         WatchlistRowResponse: {
             alert: components["schemas"]["AlertResponse"] | null;
             /** Change 1D */
             change_1d: number | null;
+            /** Change Since */
+            change_since: string | null;
             /** Close */
             close: number | null;
             /** Delivery Pct 1D */
@@ -2555,6 +2563,8 @@ export interface components {
             return_1d: number | null;
             /** Return 1M */
             return_1m: number | null;
+            /** Return 1M Since */
+            return_1m_since: string | null;
             /** Superseded By */
             superseded_by: string | null;
             /** Trade Date */
@@ -2571,9 +2581,9 @@ export interface components {
         };
         /**
          * WatchlistRowsResponse
-         * @description A list's entries in the order added, the day the daily features were published, the latest
-         *     complete trading day before it, how many alerts the latest sessions triggered, and the sources
-         *     the figures shown are read from.
+         * @description A list's entries in the order added, the day the daily features were published, the last
+         *     session before it whatever its checks found, how many alerts the latest sessions triggered, and
+         *     the sources the figures shown are read from.
          */
         WatchlistRowsResponse: {
             /** Is Default */

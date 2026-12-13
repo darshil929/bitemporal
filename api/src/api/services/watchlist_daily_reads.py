@@ -10,18 +10,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db.database import Database
-from api.services import watchlist_management
+from api.services import trading_days, watchlist_management
+from api.services.comparison_days import NO_DAYS, ComparisonDays, comparison_days
 from api.services.key_figures import SOURCES, Source, sources_read
 from api.services.market_reads import read_marts
 from api.services.price_history import number
 from api.services.watchlist_management import Alert, Entry, Watchlist, WatchlistRefused
 
 PUBLISHED = text("select trade_date from feature_release order by release_id desc limit 1")
-# The latest day before the published day complete at every venue in session.
-PREVIOUS_COMPLETE = text(
-    "select trade_date from mart_trading_days where trade_date < :day"
-    " group by trade_date having bool_and(is_complete) order by trade_date desc limit 1"
-)
 IDENTITIES = text(
     "select instruments.isin, instruments.current_isin, instruments.display_name,"
     " primary_venues.primary_venue from mart_instruments as instruments"
@@ -110,6 +106,8 @@ class WatchlistRow:
     change_1d: float | None
     return_1d: float | None
     return_1m: float | None
+    change_since: date | None
+    return_1m_since: date | None
     delivery_pct_1d: float | None
     venue_spread_bps: float | None
     is_diverging: bool | None
@@ -144,6 +142,7 @@ class MarketFacts:
     venue_sessions: dict[str, date]
     closes: dict[tuple[str, str, date], Any]
     figures: dict[tuple[str, str, date], Any]
+    comparison_days: dict[tuple[str, str, date], ComparisonDays]
     spreads: dict[tuple[str, date], Any]
     diverging: dict[tuple[str, date], bool | None]
     trends: dict[tuple[str, str, str, date], list[float]]
@@ -157,7 +156,7 @@ def venue_day(row: Any) -> tuple[str, str, date]:
 async def _market_facts(transaction: AsyncSession, entries: tuple[Entry, ...]) -> MarketFacts:
     published = (await transaction.execute(PUBLISHED)).scalar_one_or_none()
     previous_day = (
-        (await transaction.execute(PREVIOUS_COMPLETE, {"day": published})).scalar_one_or_none()
+        await trading_days.previous_session(transaction, published)
         if published is not None
         else None
     )
@@ -220,6 +219,7 @@ async def _market_facts(transaction: AsyncSession, entries: tuple[Entry, ...]) -
         venue_sessions=dict((await transaction.execute(VENUE_SESSIONS, scope)).tuples().all()),
         closes={venue_day(row): row for row in await transaction.execute(CLOSES, on_days)},
         figures=figures,
+        comparison_days=await comparison_days(transaction, currents, days),
         spreads=spreads,
         diverging={
             (row.isin, row.trade_date): row.is_diverging
@@ -236,6 +236,9 @@ def _row(entry: Entry, facts: MarketFacts, verdict: Verdict | None) -> Watchlist
     day = facts.last_sessions.get((entry.isin, entry.venue))
     close = facts.closes.get((entry.isin, entry.venue, day)) if day else None
     figures = facts.figures.get((current, entry.venue, day)) if day else None
+    measured_from = (
+        facts.comparison_days.get((current, entry.venue, day), NO_DAYS) if day else NO_DAYS
+    )
     spread = facts.spreads.get((entry.isin, day)) if day else None
     latest = facts.venue_sessions.get(entry.venue)
     source_isin = entry.isin if current != entry.isin else current
@@ -255,6 +258,8 @@ def _row(entry: Entry, facts: MarketFacts, verdict: Verdict | None) -> Watchlist
         change_1d=figures.change_1d if figures else None,
         return_1d=figures.return_1d if figures else None,
         return_1m=figures.return_1m if figures else None,
+        change_since=measured_from.change_since,
+        return_1m_since=measured_from.return_1m_since,
         delivery_pct_1d=figures.delivery_pct_1d if figures else None,
         venue_spread_bps=number(spread.venue_spread_bps) if spread else None,
         is_diverging=facts.diverging.get((current, day)) if day else None,

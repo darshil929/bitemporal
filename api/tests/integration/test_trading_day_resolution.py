@@ -2,14 +2,17 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import AbstractAsyncContextManager
+from datetime import date
 from typing import Any
 
 import httpx
 import psycopg
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.config import ApiSettings
-from api.services import market_reads
+from api.db.database import Database
+from api.services import market_reads, trading_days
 from fixtures.database import MIGRATION_SCHEMA
 
 pytestmark = pytest.mark.anyio
@@ -122,6 +125,26 @@ async def test_a_session_one_venue_held_alone_is_complete_on_its_verdict(market:
 
     assert body["venues"] == [{"venue": "BSE", "is_complete": True}]
     assert body["last_complete_day"] == "2025-10-18"
+
+
+async def test_the_session_before_a_day_is_the_last_held_whatever_its_checks_found(
+    market: Market, migrated_settings: ApiSettings
+) -> None:
+    market.session("2025-11-05", BSE=True, NSE=True)
+    market.session("2025-11-06", BSE=True, NSE=False)
+    market.session("2025-11-07", BSE=True, NSE=True)
+    market.build_trading_days()
+
+    async def reading(transaction: AsyncSession) -> date | None:
+        return await trading_days.previous_session(transaction, date(2025, 11, 7))
+
+    database = Database(migrated_settings)
+    try:
+        previous = await market_reads.read_marts(database, reading)
+    finally:
+        await database.close()
+
+    assert previous == date(2025, 11, 6)
 
 
 async def test_a_mart_built_again_during_the_wait_is_read_on_the_second_attempt(

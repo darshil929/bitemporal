@@ -79,6 +79,7 @@ async def test_the_newest_day_reads_as_traded_with_its_change_on_the_adjusted_se
     )
     assert shown == (float(bar[0]), float(bar[1]), float(bar[2]), bar[3], bar[4])
     assert (body["change_1d"], body["return_1d"]) == figures
+    assert body["change_since"] is None
     if features[0] == venue:
         assert (body["change_1d"], body["return_1d"]) == features[1:]
     assert body["venue_spread_bps"] is not None and body["is_diverging"] is False
