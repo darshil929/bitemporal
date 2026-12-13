@@ -1034,8 +1034,8 @@ export interface components {
         /**
          * CorporateActionResponse
          * @description An action with its terms as an announcement states them, the factor it applies to earlier
-         *     prices or the dividend in rupees a share, the venue's own text where its terms are unknown, who
-         *     reported it, whether the two venues' records differ, whether its factor is applied, and the
+         *     prices or the dividend in rupees a share, the venue's own text for a buyback or where its terms
+         *     are unknown, who reported it, whether the two venues' records differ, whether its factor is applied, and the
          *     source of the record shown, absent for a fund's unit split read from the prices.
          */
         CorporateActionResponse: {
@@ -1043,7 +1043,7 @@ export interface components {
              * Action Type
              * @enum {string}
              */
-            action_type: "split" | "bonus" | "consolidation" | "rights" | "dividend" | "unhandled";
+            action_type: "split" | "bonus" | "consolidation" | "rights" | "dividend" | "buyback" | "unhandled";
             /** Adjustment Factor */
             adjustment_factor: number | null;
             /** Dividend Amount */

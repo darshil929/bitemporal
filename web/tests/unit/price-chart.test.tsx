@@ -399,6 +399,40 @@ test("action markers keep ex-dates in range, deduplicate per day and order kinds
   ]);
 });
 
+test("a buyback places no marker and no guide on its day", () => {
+  const days = [
+    { ...DAYS[0], trade_date: "2025-11-14" },
+    { ...DAYS[1], trade_date: "2025-11-17" },
+  ];
+  const actions: components["schemas"]["CorporateActionResponse"][] = [
+    {
+      ...BONUS,
+      ex_date: "2025-11-14",
+      action_type: "buyback",
+      purpose: "Buy Back of Shares",
+    },
+    {
+      ...BONUS,
+      ex_date: "2025-11-17",
+      action_type: "buyback",
+      purpose: "Buy Back",
+    },
+    { ...BONUS, ex_date: "2025-11-17", action_type: "dividend" },
+  ];
+
+  const groups = chartActionMarkers(days, actions);
+
+  expect(groups).toEqual([
+    {
+      exDate: "2025-11-17",
+      barDate: "2025-11-17",
+      types: ["dividend"],
+      hasUnhandled: false,
+    },
+  ]);
+  expect(actionLegendKinds(groups)).toEqual(["dividend"]);
+});
+
 test("placed markers sit side by side on shared days and stay inside the plot edges", () => {
   const groups = [
     {

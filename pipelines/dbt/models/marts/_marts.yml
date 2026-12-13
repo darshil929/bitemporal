@@ -307,6 +307,7 @@ models:
       day listed in reviewed_capital_actions the reviewed splits, bonuses and consolidations stand
       in place of the venues' records of them and of their texts naming one, and a change of ISIN
       no venue records terms for lists the split or consolidation its stated face values give. A
+      text naming a buyback and no other action is listed as a buyback, which scales no price. A
       venue's notice of a meeting, a book closure or a vote announces no action and is not listed.
     columns:
       - name: isin
@@ -321,13 +322,13 @@ models:
       - name: action_type
         data_type: text
         description: >
-          bonus, split, consolidation, dividend, or unhandled where the venue's text states no
-          terms, such as a demerger.
+          bonus, split, consolidation, dividend, buyback, or unhandled where the venue's text
+          states no terms, such as a demerger.
       - name: qualifier
         data_type: text
         description: >
-          The kind of dividend (interim, final, special, ordinary); for an unhandled action, its
-          text in lower case.
+          The kind of dividend (interim, final, special, ordinary); for a buyback or an unhandled
+          action, its text in lower case.
       - name: source_id
         data_type: text
         description: >
@@ -356,8 +357,8 @@ models:
       - name: purpose
         data_type: text
         description: >
-          The venue's own text for an unhandled action or for a dividend whose amount it does not
-          state in a form read, the only record of what it said.
+          The venue's own text for a buyback, an unhandled action or a dividend whose amount it
+          does not state in a form read, the only record of what it said.
       - name: reported_by
         data_type: text
         description: >
@@ -372,8 +373,8 @@ models:
         data_type: boolean
         description: >
           Whether the adjusted prices apply this split, bonus or consolidation. An action NSE alone
-          reports is applied only where the prices confirm it. Absent for a dividend or an
-          unhandled action.
+          reports is applied only where the prices confirm it. Absent for a dividend, a buyback or
+          an unhandled action.
       - name: is_reviewed
         data_type: boolean
         description: >
@@ -388,7 +389,7 @@ models:
         description: >
           The terms as an announcement states them: "1 for 1" for a bonus, "1 into 5" or "10 into
           1" for a split or consolidation, "Nil" for a dividend of nothing; absent for a paid
-          dividend, whose amount is dividend_amount, and for an unhandled action.
+          dividend, whose amount is dividend_amount, and for a buyback or an unhandled action.
 
   - name: mart_market_breadth
     description: >
@@ -886,6 +887,41 @@ unit_tests:
            terms: null}
         - {ex_date: "2012-09-03", action_type: unhandled, qualifier: "div - fin rs.3 + spl rs.5",
            terms: null}
+
+  - name: a_text_naming_a_buyback_alone_is_listed_as_one
+    model: mart_corporate_actions
+    given:
+      - input: ref('int_face_value_changes')
+        rows: []
+      - input: ref('reviewed_capital_actions')
+        rows: []
+      - input: ref('stg_corporate_actions')
+        rows:
+          - {isin: INE009A01021, action_type: unhandled, ex_date: "2025-11-14",
+             qualifier: buy back of shares, source_id: bse_corporate_actions,
+             as_of_date: "2025-11-12", purpose: Buy Back of Shares}
+          - {isin: INE009A01021, action_type: unhandled, ex_date: "2025-11-14", qualifier: buy back,
+             source_id: nse_corporate_actions, as_of_date: "2025-11-12", purpose: Buy Back}
+          - {isin: INE140A01024, action_type: unhandled, ex_date: "2023-08-25",
+             qualifier: buy-back - tender offer, source_id: nse_corporate_actions,
+             as_of_date: "2023-08-24", purpose: Buy-Back - Tender Offer}
+          - {isin: INE140A01024, action_type: unhandled, ex_date: "2024-07-12",
+             qualifier: buyback/div-rs.5 per sh, source_id: nse_corporate_actions,
+             as_of_date: "2024-07-11", purpose: Buyback/Div-Rs.5 Per Sh}
+      - input: ref('int_instrument_lineage')
+        rows:
+          - {isin: INE009A01021, current_isin: INE009A01021}
+          - {isin: INE140A01024, current_isin: INE140A01024}
+      - input: ref('int_capital_action_factors')
+        rows: []
+    expect:
+      rows:
+        - {isin: INE009A01021, action_type: buyback, qualifier: buy back of shares,
+           reported_by: both, adjustment_factor: null, is_applied: null, terms: null}
+        - {isin: INE140A01024, action_type: buyback, qualifier: buy-back - tender offer,
+           reported_by: NSE, adjustment_factor: null, is_applied: null, terms: null}
+        - {isin: INE140A01024, action_type: unhandled, qualifier: buyback/div-rs.5 per sh,
+           reported_by: NSE, adjustment_factor: null, is_applied: null, terms: null}
 
   - name: a_notice_of_a_meeting_or_a_vote_is_not_listed
     description: >

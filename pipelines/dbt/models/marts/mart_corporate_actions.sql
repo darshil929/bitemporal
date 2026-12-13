@@ -10,8 +10,9 @@
 -- does for the price adjustment, and NSE's stands otherwise. A split of a fund's units no venue
 -- records is listed as read from the prices, a day whose terms were reviewed lists the reviewed
 -- terms in place of the venues', and a change of ISIN no venue records terms for lists the split
--- or consolidation the venues' lists state face values for. A venue's notice of a meeting, a book
--- closure or a vote is no action and is not listed.
+-- or consolidation the venues' lists state face values for. A text naming a buyback alone is
+-- listed as a buyback, which scales no price. A venue's notice of a meeting, a book closure or a
+-- vote is no action and is not listed.
 with recorded as (
     select
         lineage.current_isin,
@@ -39,6 +40,16 @@ with recorded as (
             and actions.purpose !~* '\+|(fin|int).*(spl|special)|(spl|special).*(fin|int)',
             false
         ) as is_dividend_text,
+        -- A text naming a buyback and no other action.
+        coalesce(
+            actions.action_type = 'unhandled'
+            and actions.purpose ~* '\mbuy ?-?back'
+            and actions.purpose !~* (
+                'div|bonus|\mbon\M|split|splt|\mfv\M|sub-div|consolid|right|demerg|spin'
+                || '|scheme|amalg|arrange|reduction|warrant|debenture|capital'
+            ),
+            false
+        ) as is_buyback_text,
         -- A text naming only a meeting, a book closure, an election or a vote, in whatever
         -- spelling, or only "General", which states no purpose, names no action. A venue's record
         -- of an action that day then stands in its place.
@@ -81,7 +92,11 @@ actions as (
         purpose,
         adjustment_factor,
         capital_kind,
-        case when is_dividend_text then 'dividend' else action_type end as action_type,
+        case
+            when is_dividend_text then 'dividend'
+            when is_buyback_text then 'buyback'
+            else action_type
+        end as action_type,
         case
             when not is_dividend_text then qualifier
             when purpose ~* '\mint(erim)?\M' then 'interim'

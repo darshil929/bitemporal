@@ -3,6 +3,8 @@ import type { components } from "@/lib/api";
 type PriceDay = components["schemas"]["PriceDayResponse"];
 type CorporateAction = components["schemas"]["CorporateActionResponse"];
 export type ActionKind = CorporateAction["action_type"];
+// A buyback scales no price, so the chart marks none.
+export type MarkedKind = Exclude<ActionKind, "buyback">;
 
 export const MARKER_STRIP_HEIGHT = 26;
 // A 16 px circular badge with a 2 px outer ring keeps this clearance from the plot's edges, and
@@ -10,7 +12,7 @@ export const MARKER_STRIP_HEIGHT = 26;
 export const MARKER_EDGE = 9;
 export const MARKER_STEP = 20;
 
-const ACTION_ORDER: readonly ActionKind[] = [
+const ACTION_ORDER: readonly MarkedKind[] = [
   "dividend",
   "bonus",
   "split",
@@ -19,7 +21,7 @@ const ACTION_ORDER: readonly ActionKind[] = [
   "unhandled",
 ];
 
-export const ACTION_LEGEND_LABELS: Readonly<Record<ActionKind, string>> = {
+export const ACTION_LEGEND_LABELS: Readonly<Record<MarkedKind, string>> = {
   dividend: "Dividend",
   bonus: "Bonus",
   split: "Split",
@@ -31,7 +33,7 @@ export const ACTION_LEGEND_LABELS: Readonly<Record<ActionKind, string>> = {
 export type ActionMarkerGroup = Readonly<{
   exDate: string;
   barDate: string;
-  types: readonly ActionKind[];
+  types: readonly MarkedKind[];
   hasUnhandled: boolean;
 }>;
 
@@ -39,7 +41,7 @@ export type PlacedActionMarker = Readonly<{
   exDate: string;
   lineX: number;
   hasUnhandled: boolean;
-  badges: readonly Readonly<{ type: ActionKind; x: number }>[];
+  badges: readonly Readonly<{ type: MarkedKind; x: number }>[];
 }>;
 
 // Actions whose ex-date falls inside the drawn bars, deduplicated by kind per day and anchored to
@@ -53,12 +55,16 @@ export function chartActionMarkers(
   }
   const first = days[0].trade_date;
   const last = days[days.length - 1].trade_date;
-  const byDay = new Map<string, Set<ActionKind>>();
+  const byDay = new Map<string, Set<MarkedKind>>();
   for (const action of actions) {
-    if (action.ex_date < first || action.ex_date > last) {
+    if (
+      action.action_type === "buyback" ||
+      action.ex_date < first ||
+      action.ex_date > last
+    ) {
       continue;
     }
-    const kinds = byDay.get(action.ex_date) ?? new Set<ActionKind>();
+    const kinds = byDay.get(action.ex_date) ?? new Set<MarkedKind>();
     kinds.add(action.action_type);
     byDay.set(action.ex_date, kinds);
   }
@@ -83,8 +89,8 @@ export function chartActionMarkers(
 // The distinct action kinds present on the chart, in canonical legend order.
 export function actionLegendKinds(
   groups: readonly ActionMarkerGroup[],
-): ActionKind[] {
-  const present = new Set<ActionKind>();
+): MarkedKind[] {
+  const present = new Set<MarkedKind>();
   for (const group of groups) {
     for (const kind of group.types) {
       present.add(kind);
