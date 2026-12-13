@@ -1,4 +1,6 @@
 import { Pagination } from "@/components/controls/Pagination";
+import { Banner } from "@/components/layout/Banner";
+import { EmptyState } from "@/components/layout/EmptyState";
 import { PageFooter } from "@/components/layout/PageFooter";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ProvenanceChip } from "@/components/status/ProvenanceChip";
@@ -7,7 +9,12 @@ import { formatCount } from "@/lib/format";
 import { requireSession } from "@/lib/page-access";
 import { withPage } from "@/lib/screener-criteria";
 import {
+  GATE_OFF_NOTE,
+  NO_MATCHES,
+  noMatchesText,
+  rowCapNote,
   type ScreenerQuery,
+  screenCount,
   screenHref,
   screenParameters,
   screenSearch,
@@ -48,8 +55,7 @@ export default async function ScreenerPage({
         trailing={
           <>
             <span className="text-header font-normal text-text-muted tabular-nums">
-              {formatCount(screen.matched)} of {formatCount(screen.screened)}{" "}
-              instruments
+              {screenCount(screen)}
             </span>
             {screen.day ? <AsOfStamp isoDate={screen.day} /> : null}
           </>
@@ -57,29 +63,44 @@ export default async function ScreenerPage({
       />
       <div className="flex flex-col gap-3">
         <ScreenCriteria search={search.toString()} view={view} />
+        {view.gate ? null : <Banner>{GATE_OFF_NOTE}</Banner>}
+        {screen.matched > screen.row_cap ? (
+          <Banner tone="neutral">{rowCapNote(screen)}</Banner>
+        ) : null}
         <ScreenerTable
           screen={screen}
           view={view}
           search={search.toString()}
           footer={
-            <>
-              <span className="flex items-center gap-3">
-                {screen.day ? (
-                  <ProvenanceChip
-                    sources={screen.sources}
-                    isoDate={screen.day}
-                  />
-                ) : null}
-                <span>Results stop at {formatCount(screen.row_cap)} rows</span>
-              </span>
-              <Pagination
-                page={screen.page}
-                pageSize={screen.page_size}
-                matched={screen.matched}
-                rowCap={screen.row_cap}
-                hrefFor={(page) => screenHref(withPage(search, page))}
-              />
-            </>
+            screen.matched === 0 ? (
+              <div className="w-full">
+                <EmptyState
+                  title={NO_MATCHES}
+                  text={noMatchesText(screen, view)}
+                />
+              </div>
+            ) : (
+              <>
+                <span className="flex items-center gap-3">
+                  {screen.day ? (
+                    <ProvenanceChip
+                      sources={screen.sources}
+                      isoDate={screen.day}
+                    />
+                  ) : null}
+                  <span>
+                    Results stop at {formatCount(screen.row_cap)} rows
+                  </span>
+                </span>
+                <Pagination
+                  page={screen.page}
+                  pageSize={screen.page_size}
+                  matched={screen.matched}
+                  rowCap={screen.row_cap}
+                  hrefFor={(page) => screenHref(withPage(search, page))}
+                />
+              </>
+            )
           }
         />
       </div>
