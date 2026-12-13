@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { type Time, TickMarkType } from "lightweight-charts";
+import { LineStyle, type Time, TickMarkType } from "lightweight-charts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
@@ -8,6 +8,7 @@ import {
   placeActionMarkers,
 } from "@/components/charts/action-markers";
 import { actionsAdjusting } from "@/components/charts/CrosshairCard";
+import { spreadLabels } from "@/components/charts/overlay-lines";
 import { PriceChart } from "@/components/charts/PriceChart";
 import { spreadAxisTop } from "@/components/charts/spread-area";
 import { barSegments } from "@/components/charts/volume-bars";
@@ -41,6 +42,7 @@ vi.mock("lightweight-charts", async (actual) => {
       createPriceLine: (line: Record<string, unknown>) =>
         drawn.priceLines.push(line),
       removePriceLine: () => {},
+      priceToCoordinate: (price: number) => price / 10,
     };
   };
   return {
@@ -103,6 +105,7 @@ function drawChart(
   days: components["schemas"]["PriceDayResponse"][] = DAYS,
   spreadMedian: number | null = null,
   actions: readonly components["schemas"]["CorporateActionResponse"][] = [],
+  indicators: Parameters<typeof PriceChart>[0]["indicators"] = [],
 ) {
   render(
     <PriceChart
@@ -116,6 +119,7 @@ function drawChart(
         venue_spread_median_bps: spreadMedian,
       }}
       actions={actions}
+      indicators={indicators}
     />,
   );
 }
@@ -501,5 +505,67 @@ test("the chart draws lettered markers under the plot and lists only present kin
   expect(Array.from(lines).map((el) => el.getAttribute("data-tone"))).toEqual([
     "neutral",
     "flag",
+  ]);
+});
+
+test("overlays draw on the price axis in neutral inks, keyed in the legend and named beside the axis", async () => {
+  const days = [
+    {
+      ...DAYS[0],
+      sma_50: null,
+      bollinger_20_upper: 990,
+      bollinger_20_lower: 930,
+    },
+    {
+      ...DAYS[1],
+      sma_50: 948.5,
+      bollinger_20_upper: 992,
+      bollinger_20_lower: 931,
+    },
+  ];
+  drawChart(days, null, [], ["sma_50", "bollinger_20"]);
+
+  const lines = drawn.series.filter(
+    (series) => "lineStyle" in series.options[0],
+  );
+  expect(lines.map((line) => line.options[0].lineStyle)).toEqual([
+    LineStyle.Solid,
+    LineStyle.SparseDotted,
+    LineStyle.SparseDotted,
+  ]);
+  expect(lines[0].data).toEqual([
+    { time: "2025-09-30" },
+    { time: "2025-10-01", value: 948.5 },
+  ]);
+  expect(drawn.options[0]).toMatchObject({
+    rightPriceScale: { minimumWidth: 128 },
+  });
+  expect(screen.getByText("SMA 50")).toBeDefined();
+  expect(screen.getByText("Bollinger 20, 2")).toBeDefined();
+  const names = await screen.findByTestId("overlay-names");
+  expect(
+    [...names.children].map((name) => [
+      name.textContent,
+      (name as HTMLElement).style.top,
+    ]),
+  ).toEqual([
+    ["BB lower", "93.1px"],
+    ["SMA 50", "113.1px"],
+    ["BB upper", "133.1px"],
+  ]);
+});
+
+test("names closer than a step beside the axis are pushed apart, the lower one down", () => {
+  const style = { ink: "text", style: LineStyle.Solid } as const;
+  expect(
+    spreadLabels([
+      { ...style, label: "SMA 50", y: 100 },
+      { ...style, label: "SMA 20", y: 92 },
+      { ...style, label: "SMA 200", y: 180 },
+    ]).map(({ label, y }) => [label, y]),
+  ).toEqual([
+    ["SMA 20", 92],
+    ["SMA 50", 112],
+    ["SMA 200", 180],
   ]);
 });

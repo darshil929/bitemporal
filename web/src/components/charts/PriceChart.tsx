@@ -26,6 +26,7 @@ import {
   formatPriceTick,
   formatVolumeTick,
 } from "@/lib/format";
+import type { Indicator } from "@/lib/indicators";
 
 import {
   ACTION_LEGEND_LABELS,
@@ -41,6 +42,14 @@ import {
   onThemeChange,
 } from "./chart-colours";
 import { CARD_WIDTH, CrosshairCard } from "./CrosshairCard";
+import {
+  addOverlayLines,
+  type OverlayInk,
+  type OverlayLabel,
+  type OverlayStyle,
+  overlayKeys,
+  overlayLines,
+} from "./overlay-lines";
 import { addSpreadArea, SPREAD_LIMIT_BPS, spreadAxisTop } from "./spread-area";
 import {
   type VolumeBar,
@@ -62,10 +71,13 @@ const SPREAD_PANE_HEIGHT = PANE_HEADER_HEIGHT + 72;
 const PANE_SEPARATOR_HEIGHT = 1;
 const TIME_AXIS_HEIGHT = 28;
 const AXIS_WIDTH = 64;
+// Overlays are named in a column of their own beside the price axis.
+const LABEL_COLUMN_WIDTH = 64;
 const AXIS_FONT_SIZE = 11;
 // The highest and lowest prices sit this far inside the price pane.
 const PRICE_MARGIN = 0.06;
 const NO_ACTIONS: readonly CorporateAction[] = [];
+const NO_INDICATORS: readonly Indicator[] = [];
 
 // Months, and years where a range crosses one; the days between are left unlabelled. The axis
 // names a day as the data did, here `YYYY-MM-DD`, or as a business day.
@@ -83,6 +95,7 @@ function timeTick(time: Time, type: TickMarkType): string {
 function chartOptions(
   colours: ChartColours,
   fontFamily: string,
+  axisWidth: number,
 ): DeepPartial<TimeChartOptions> {
   return {
     autoSize: true,
@@ -103,7 +116,7 @@ function chartOptions(
     },
     rightPriceScale: {
       borderVisible: false,
-      minimumWidth: AXIS_WIDTH,
+      minimumWidth: axisWidth,
       entireTextOnly: true,
     },
     timeScale: {
@@ -161,12 +174,18 @@ type PriceChartProps = Readonly<{
   history: PriceHistory;
   /** The instrument's actions, which name what adjusts a day's prices. */
   actions?: readonly CorporateAction[];
+  /** The overlays drawn on the price axis, from the API's figures for each day. */
+  indicators?: readonly Indicator[];
 }>;
 
 // One venue's candles, adjusted for every later split and bonus, with the shares traded under
 // them and, where both venues list the instrument, the spread between their closes; the row above
 // reads the day under the crosshair, or the newest day.
-export function PriceChart({ history, actions = NO_ACTIONS }: PriceChartProps) {
+export function PriceChart({
+  history,
+  actions = NO_ACTIONS,
+  indicators = NO_INDICATORS,
+}: PriceChartProps) {
   const { venue, days, venue_spread_median_bps: spreadMedian } = history;
   const hasSpread = spreadMedian !== null;
   const markerGroups = useMemo(
@@ -177,7 +196,13 @@ export function PriceChart({ history, actions = NO_ACTIONS }: PriceChartProps) {
     () => actionLegendKinds(markerGroups),
     [markerGroups],
   );
+  const lines = useMemo(() => overlayLines(indicators), [indicators]);
+  const axisWidth =
+    lines.length > 0 ? AXIS_WIDTH + LABEL_COLUMN_WIDTH : AXIS_WIDTH;
   const container = useRef<HTMLDivElement>(null);
+  const [overlayLabels, setOverlayLabels] = useState<readonly OverlayLabel[]>(
+    [],
+  );
   const [hovered, setHovered] = useState<{ index: number; left: number }>();
   const [placedMarkers, setPlacedMarkers] = useState<
     readonly PlacedActionMarker[]
@@ -191,7 +216,7 @@ export function PriceChart({ history, actions = NO_ACTIONS }: PriceChartProps) {
     const colours = chartColours();
     const chart = createChart(
       element,
-      chartOptions(colours, getComputedStyle(element).fontFamily),
+      chartOptions(colours, getComputedStyle(element).fontFamily, axisWidth),
     );
     const candles = chart.addSeries(CandlestickSeries, {
       ...candleColours(colours),
@@ -228,6 +253,9 @@ export function PriceChart({ history, actions = NO_ACTIONS }: PriceChartProps) {
     const spread = hasSpread
       ? addSpreadArea(chart, days, 2, PANE_HEADER_HEIGHT / SPREAD_PANE_HEIGHT)
       : undefined;
+    const overlays =
+      lines.length > 0 ? addOverlayLines(chart, days, lines) : undefined;
+    overlays?.paint(colours);
     candles.setData(days.map(candle));
     volume.setData(days.map(volumeBar));
     spread?.paint(colours);
@@ -239,12 +267,13 @@ export function PriceChart({ history, actions = NO_ACTIONS }: PriceChartProps) {
     const timeScale = chart.timeScale();
     timeScale.fitContent();
     const place = () => {
+      setOverlayLabels(overlays?.labels() ?? []);
       if (markerGroups.length === 0) {
         setPlacedMarkers([]);
         return;
       }
       const plotWidth =
-        timeScale.width?.() ?? Math.max(0, element.clientWidth - AXIS_WIDTH);
+        timeScale.width?.() ?? Math.max(0, element.clientWidth - axisWidth);
       setPlacedMarkers(
         placeActionMarkers(
           markerGroups,
@@ -262,16 +291,17 @@ export function PriceChart({ history, actions = NO_ACTIONS }: PriceChartProps) {
           ? undefined
           : {
               index: Math.round(logical),
-              left: cardLeft(point.x, element.clientWidth),
+              left: cardLeft(point.x, element.clientWidth, axisWidth),
             },
       ),
     );
     const stopWatching = onThemeChange(() => {
       const next = chartColours();
       chart.applyOptions(
-        chartOptions(next, getComputedStyle(element).fontFamily),
+        chartOptions(next, getComputedStyle(element).fontFamily, axisWidth),
       );
       candles.applyOptions(candleColours(next));
+      overlays?.paint(next);
       volume.applyOptions(volumeColours(next));
       spread?.paint(next);
     });
@@ -281,7 +311,7 @@ export function PriceChart({ history, actions = NO_ACTIONS }: PriceChartProps) {
       stopWatching();
       chart.remove();
     };
-  }, [days, hasSpread, markerGroups]);
+  }, [days, hasSpread, markerGroups, lines, axisWidth]);
 
   const hoveredDay = hovered ? days[hovered.index] : undefined;
   const shown = hoveredDay ?? days.at(-1);
@@ -298,6 +328,12 @@ export function PriceChart({ history, actions = NO_ACTIONS }: PriceChartProps) {
             </svg>
             {venue}
           </span>
+          {overlayKeys(indicators).map((key) => (
+            <span key={key.label} className="flex items-center gap-1.5">
+              <LineKey ink={key.ink} style={key.style} width={16} />
+              {key.label}
+            </span>
+          ))}
           {legendKinds.map((kind) => (
             <span key={kind} className="flex items-center gap-[5px]">
               <span aria-hidden="true" className="inline-flex">
@@ -323,6 +359,9 @@ export function PriceChart({ history, actions = NO_ACTIONS }: PriceChartProps) {
         <div ref={container} className="absolute inset-0" />
         {markerGroups.length > 0 && placedMarkers.length > 0 ? (
           <ActionMarkerOverlay placed={placedMarkers} />
+        ) : null}
+        {overlayLabels.length > 0 ? (
+          <OverlayNames labels={overlayLabels} />
         ) : null}
         {hovered && hoveredDay ? (
           <CrosshairCard
@@ -390,11 +429,72 @@ function ActionMarkerOverlay({
   );
 }
 
+const INK_CLASSES: Record<OverlayInk, string> = {
+  text: "text-text",
+  textMuted: "text-text-muted",
+  textSubtle: "text-text-subtle",
+};
+const DASHES: Partial<Record<LineStyle, string>> = {
+  [LineStyle.Dashed]: "5 3",
+  [LineStyle.SparseDotted]: "1.5 3",
+};
+
+function LineKey({
+  ink,
+  style,
+  width,
+}: OverlayStyle & Readonly<{ width: number }>) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={width}
+      height="12"
+      viewBox={`0 0 ${width} 12`}
+      className={INK_CLASSES[ink]}
+    >
+      <line
+        x1="1"
+        y1="6"
+        x2={width - 1}
+        y2="6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeDasharray={DASHES[style]}
+      />
+    </svg>
+  );
+}
+
+// Each overlay named beside the price axis at the height its line ends.
+function OverlayNames({
+  labels,
+}: Readonly<{ labels: readonly OverlayLabel[] }>) {
+  return (
+    <div
+      data-testid="overlay-names"
+      className="pointer-events-none absolute top-0 right-0 z-[5]"
+      style={{ width: LABEL_COLUMN_WIDTH, height: PRICE_PANE_HEIGHT }}
+    >
+      {labels.map((label) => (
+        <span
+          key={label.label}
+          className="absolute left-0 flex -translate-y-1/2 items-center gap-1 text-caption whitespace-nowrap text-text"
+          style={{ top: label.y }}
+        >
+          <LineKey ink={label.ink} style={label.style} width={10} />
+          {label.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 // The card sits right of the crosshair, or left of it where the right would run past the chart.
 const CARD_OFFSET = 14;
 
-function cardLeft(x: number, width: number): number {
-  return x + CARD_OFFSET + CARD_WIDTH <= width - AXIS_WIDTH
+function cardLeft(x: number, width: number, axisWidth: number): number {
+  return x + CARD_OFFSET + CARD_WIDTH <= width - axisWidth
     ? x + CARD_OFFSET
     : x - CARD_OFFSET - CARD_WIDTH;
 }
