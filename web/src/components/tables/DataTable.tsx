@@ -1,4 +1,5 @@
-import { ArrowDown, Filter } from "lucide-react";
+import { ArrowDown, ArrowUp, Filter } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { cn } from "cn";
@@ -12,6 +13,10 @@ export type DataTableColumn<Row> = Readonly<{
   align?: "start" | "end";
   /** The column the rows are ordered by, highest first. */
   isSorted?: boolean;
+  /** The sorted column runs lowest first. */
+  isAscending?: boolean;
+  /** The address ordering the rows by this column. */
+  sortHref?: string;
   /** A column a criterion of the view filters on. */
   isCriterion?: boolean;
   cell: (row: Row) => ReactNode;
@@ -37,19 +42,47 @@ type DataTableProps<Row> = Readonly<{
 function HeaderMarks<Row>({
   column,
 }: Readonly<{ column: DataTableColumn<Row> }>) {
+  const SortArrow = column.isAscending ? ArrowUp : ArrowDown;
   return (
     <>
       {column.isCriterion ? (
         <Filter aria-hidden="true" className="size-[11px] text-text-subtle" />
       ) : null}
       {column.isSorted ? (
-        <ArrowDown
+        <SortArrow
           aria-hidden="true"
           strokeWidth={2.5}
           className="size-[11px]"
         />
       ) : null}
     </>
+  );
+}
+
+function sortOrder<Row>(
+  column: DataTableColumn<Row>,
+): "ascending" | "descending" | undefined {
+  if (!column.isSorted) {
+    return undefined;
+  }
+  return column.isAscending ? "ascending" : "descending";
+}
+
+// A header that orders the rows by its column links to the address that does.
+function HeaderLabel({
+  href,
+  children,
+}: Readonly<{ href?: string; children: ReactNode }>) {
+  return href ? (
+    <Link
+      href={href}
+      scroll={false}
+      className="inline-flex items-center gap-1 hover:text-text"
+    >
+      {children}
+    </Link>
+  ) : (
+    <span className="inline-flex items-center gap-1">{children}</span>
   );
 }
 
@@ -94,14 +127,14 @@ export function DataTable<Row>({
               <th
                 key={column.key}
                 scope="col"
-                aria-sort={column.isSorted ? "descending" : undefined}
+                aria-sort={sortOrder(column)}
                 className={cn(
                   "h-8 px-cell text-header whitespace-nowrap",
                   column.isSorted ? "text-text" : "text-text-muted",
                   column.align === "end" ? "text-right" : "text-left",
                 )}
               >
-                <span className="inline-flex items-center gap-1">
+                <HeaderLabel href={column.sortHref}>
                   {column.align === "end" ? (
                     <HeaderMarks column={column} />
                   ) : null}
@@ -115,7 +148,7 @@ export function DataTable<Row>({
                   {column.align === "end" ? null : (
                     <HeaderMarks column={column} />
                   )}
-                </span>
+                </HeaderLabel>
               </th>
             ))}
           </tr>

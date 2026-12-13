@@ -105,3 +105,17 @@ export function withAllKinds(search: URLSearchParams): URLSearchParams {
   next.set("kind", "all");
   return next;
 }
+
+/** The screen's address ordered by a figure: highest first, or lowest first where it already is. */
+export function sortedBy(
+  search: URLSearchParams,
+  view: ScreenView,
+  figure: string,
+): URLSearchParams {
+  const isHighestFirst =
+    view.sort.figure === figure && view.sort.direction === "desc";
+  const next = new URLSearchParams(search);
+  next.delete("page");
+  next.set("sort", `${figure}:${isHighestFirst ? "asc" : "desc"}`);
+  return next;
+}

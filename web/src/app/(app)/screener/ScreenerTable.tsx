@@ -17,7 +17,9 @@ import {
   isScreenedOn,
   type Screen,
   type ScreenedRow,
+  screenHref,
   type ScreenView,
+  sortedBy,
 } from "@/lib/screener-page";
 
 const NO_FIGURE = "No figure for this day";
@@ -96,10 +98,15 @@ function FigureCell({
   }
 }
 
-function columnsOf(view: ScreenView): DataTableColumn<ScreenedRow>[] {
+function columnsOf(
+  view: ScreenView,
+  search: URLSearchParams,
+): DataTableColumn<ScreenedRow>[] {
   const marks = (figure: string) => ({
     isCriterion: isScreenedOn(view, figure),
     isSorted: view.sort.figure === figure,
+    isAscending: view.sort.figure === figure && view.sort.direction === "asc",
+    sortHref: screenHref(sortedBy(search, view, figure)),
   });
   return [
     {
@@ -187,17 +194,24 @@ function columnsOf(view: ScreenView): DataTableColumn<ScreenedRow>[] {
 type ScreenerTableProps = Readonly<{
   screen: Screen;
   view: ScreenView;
+  /** The screen's address, which each figure's header reorders. */
+  search: string;
   /** Under the rows: the sources, the row cap and the pages. */
   footer: ReactNode;
 }>;
 
 // The instruments passing a screen, a column for each figure it filters on; a row whose figures
 // span an unhandled action is flagged.
-export function ScreenerTable({ screen, view, footer }: ScreenerTableProps) {
+export function ScreenerTable({
+  screen,
+  view,
+  search,
+  footer,
+}: ScreenerTableProps) {
   return (
     <DataTable
       caption="Instruments passing the screen"
-      columns={columnsOf(view)}
+      columns={columnsOf(view, new URLSearchParams(search))}
       rows={screen.rows}
       rowKey={(row) => row.isin}
       isFlagged={(row) => row.unhandled_actions.length > 0}

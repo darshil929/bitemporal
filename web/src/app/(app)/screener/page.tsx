@@ -15,6 +15,7 @@ import {
 } from "@/lib/screener-page";
 import { serverApiClient } from "@/lib/server-api-client";
 
+import { CopyLink } from "./CopyLink";
 import { ScreenCriteria } from "./ScreenCriteria";
 import { ScreenerTable } from "./ScreenerTable";
 
@@ -43,6 +44,7 @@ export default async function ScreenerPage({
     <>
       <PageHeader
         title="Screener"
+        leading={<CopyLink />}
         trailing={
           <>
             <span className="text-header font-normal text-text-muted tabular-nums">
@@ -58,6 +60,7 @@ export default async function ScreenerPage({
         <ScreenerTable
           screen={screen}
           view={view}
+          search={search.toString()}
           footer={
             <>
               <span className="flex items-center gap-3">
