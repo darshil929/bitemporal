@@ -132,6 +132,11 @@ export function writeCriterion({ figure, comparison, value }: Criterion) {
 
 /** The threshold as a chip reads it: `₹25 Cr`, `0.00%`, `50.0%`, `70`. */
 export function thresholdText({ figure, value }: Criterion): string {
+  return figureText(figure, value);
+}
+
+/** A figure in its own unit, as a threshold on it reads. */
+export function figureText(figure: FigureName, value: number): string {
   const unit = FIGURES[figure].unit;
   const number = figures(shifted(value, EXPONENTS[unit]), unit);
   if (unit === "crore") {
