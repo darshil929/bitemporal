@@ -15,7 +15,6 @@ import { FIGURES, type FigureName, figureText } from "@/lib/screener-criteria";
 import {
   figureColumns,
   isScreenedOn,
-  type Screen,
   type ScreenedRow,
   screenHref,
   type ScreenView,
@@ -192,7 +191,7 @@ function columnsOf(
 }
 
 type ScreenerTableProps = Readonly<{
-  screen: Screen;
+  rows: readonly ScreenedRow[];
   view: ScreenView;
   /** The screen's address, which each figure's header reorders. */
   search: string;
@@ -203,7 +202,7 @@ type ScreenerTableProps = Readonly<{
 // The instruments passing a screen, a column for each figure it filters on; a row whose figures
 // span an unhandled action is flagged.
 export function ScreenerTable({
-  screen,
+  rows,
   view,
   search,
   footer,
@@ -212,7 +211,7 @@ export function ScreenerTable({
     <DataTable
       caption="Instruments passing the screen"
       columns={columnsOf(view, new URLSearchParams(search))}
-      rows={screen.rows}
+      rows={rows}
       rowKey={(row) => row.isin}
       isFlagged={(row) => row.unhandled_actions.length > 0}
       rowHeight={48}

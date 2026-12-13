@@ -16,6 +16,7 @@ import {
 import { type ScreenView, screenHref, withAllKinds } from "@/lib/screener-page";
 
 import { AddMetric, type ChipPlace } from "./AddMetric";
+import { useScreenNavigation } from "./ScreenNavigation";
 
 type Opened = Readonly<{
   place: ChipPlace;
@@ -31,6 +32,7 @@ export function ScreenCriteria({
   view,
 }: Readonly<{ search: string; view: ScreenView }>) {
   const current = new URLSearchParams(search);
+  const expect = useScreenNavigation();
   const [opened, setOpened] = useState<Opened | null>(null);
   const criteria = current.getAll("c").join("&");
   const turnOf = (place: ChipPlace) =>
@@ -46,6 +48,7 @@ export function ScreenCriteria({
           startsEditing={turnOf(at) > 0}
           removeHref={screenHref(withCriterion(current, at, null))}
           hrefFor={(next) => screenHref(withCriterion(current, at, next))}
+          onNavigate={expect}
         />,
       ] as const;
     }),
@@ -71,6 +74,7 @@ export function ScreenCriteria({
           startsEditing={turnOf("gate") > 0}
           removeHref={screenHref(withGate(current, null))}
           hrefFor={(gate) => screenHref(withGate(current, gate))}
+          onNavigate={expect}
         />
       ) : null}
       {view.isCompaniesOnly ? (
