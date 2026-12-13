@@ -257,3 +257,19 @@ export function CriterionChip({
     </span>
   );
 }
+
+// The kind a screen starts with: companies alone until removed, when funds pass as well.
+export function CompaniesChip({
+  removeHref,
+}: Readonly<{ removeHref: string }>) {
+  return (
+    <span
+      role="group"
+      aria-label="Companies only"
+      className={cn(CHIP, "border-border bg-surface-sunken pr-1.5")}
+    >
+      <span className="font-medium text-text">Companies</span>
+      <Remove href={removeHref} label="Remove Companies" />
+    </span>
+  );
+}

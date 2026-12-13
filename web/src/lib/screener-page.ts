@@ -97,3 +97,11 @@ export function isScreenedOn(view: ScreenView, figure: string): boolean {
     (item) => item.figure === figure,
   );
 }
+
+/** The screen's address with funds passing as well as companies. */
+export function withAllKinds(search: URLSearchParams): URLSearchParams {
+  const next = new URLSearchParams(search);
+  next.delete("page");
+  next.set("kind", "all");
+  return next;
+}
