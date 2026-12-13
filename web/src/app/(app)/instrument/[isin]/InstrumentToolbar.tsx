@@ -13,7 +13,9 @@ import {
   orderedVenues,
 } from "@/lib/instrument-page";
 
-// The venue and range everything below shows, each a link keeping the other choice; an instrument
+import { IndicatorSelect } from "./IndicatorSelect";
+
+// The venue, range and overlays everything below shows, each keeping the other choices; an instrument
 // listed at one venue offers no switch.
 export function InstrumentToolbar({
   instrument,
@@ -38,6 +40,7 @@ export function InstrumentToolbar({
         selected={view.range}
         hrefFor={(range) => instrumentAddress(isin, { ...view, range })}
       />
+      <IndicatorSelect isin={isin} view={view} />
       <p className="ml-auto flex items-center gap-1.5 text-header font-normal text-text-muted">
         <Info aria-hidden="true" className="size-3.5 text-text-subtle" />
         Chart adjusted for splits and bonuses. Close and key figures as traded.
