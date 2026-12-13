@@ -78,6 +78,7 @@ test("the default screen reads the gate and companies alone, most traded first",
     page: 1,
   });
   expect(screen.getByRole("heading", { name: "Screener" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Copy link" })).toBeDefined();
   expect(screen.getByText("12 of 34 instruments")).toBeDefined();
   // The day screened, by the count and in the sources at the table's foot.
   expect(screen.getAllByText("31 Dec 2025")).toHaveLength(2);

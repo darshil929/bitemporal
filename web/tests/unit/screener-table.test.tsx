@@ -8,7 +8,12 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 
 import { ScreenerTable } from "@/app/(app)/screener/ScreenerTable";
-import { screenView, type Screen, type ScreenedRow } from "@/lib/screener-page";
+import {
+  screenSearch,
+  screenView,
+  type Screen,
+  type ScreenedRow,
+} from "@/lib/screener-page";
 
 afterEach(cleanup);
 vi.stubGlobal(
@@ -58,6 +63,7 @@ function drawTable(rows: ScreenedRow[], address = ADDRESS) {
     <ScreenerTable
       screen={found}
       view={screenView(address)}
+      search={screenSearch(address).toString()}
       footer={<span>Results stop at 500 rows</span>}
     />,
   );
@@ -110,5 +116,30 @@ test("a row carries its fund, gate and unhandled action notes, the last flagging
   );
   expect((await screen.findByRole("tooltip")).textContent).toBe(
     "Not adjusted for in the prices: Spin Off, 14 Oct 2025.",
+  );
+});
+
+test("a figure's header orders the rows by it, highest first, and the sorted one lowest first", () => {
+  const table = drawTable([ROW]);
+  const sortHref = (name: string) =>
+    within(table)
+      .getByRole("link", { name: new RegExp(`^${name}`) })
+      .getAttribute("href");
+  const kept =
+    "c=return_3m%3Agt%3A0&c=delivery_pct_20d%3Agt%3A50&c=return_1d%3Agt%3A0";
+
+  expect(sortHref("Return 3M")).toBe(`/screener?${kept}&sort=return_3m%3Aasc`);
+  expect(sortHref("Delivery 20D")).toBe(
+    `/screener?${kept}&sort=delivery_pct_20d%3Adesc`,
+  );
+  expect(sortHref("1D")).toBe(`/screener?${kept}&sort=return_1d%3Adesc`);
+  expect(within(table).queryByRole("link", { name: /^Close/ })).toBeNull();
+  cleanup();
+
+  const ascending = drawTable([ROW], { ...ADDRESS, sort: "return_3m:asc" });
+  const header = within(ascending).getAllByRole("columnheader")[5];
+  expect(header.getAttribute("aria-sort")).toBe("ascending");
+  expect(within(header).getByRole("link").getAttribute("href")).toContain(
+    "sort=return_3m%3Adesc",
   );
 });
