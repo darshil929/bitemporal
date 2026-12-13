@@ -22,6 +22,8 @@ LAST_COMPLETE = text(
     "select trade_date from mart_trading_days where trade_date <= :day"
     " group by trade_date having bool_and(is_complete) order by trade_date desc limit 1"
 )
+# Daily changes run against the last session held, whatever its checks found.
+PREVIOUS_SESSION = text("select max(trade_date) from mart_trading_days where trade_date < :day")
 
 
 @dataclass(frozen=True)
@@ -62,3 +64,9 @@ async def resolve_market_day(transaction: AsyncSession) -> MarketDay:
     else:
         last_complete_day = (await transaction.execute(LAST_COMPLETE, day)).scalar_one_or_none()
     return MarketDay(release.trade_date, release.published_at, venues, last_complete_day)
+
+
+async def previous_session(transaction: AsyncSession, day: date) -> date | None:
+    """The last session at any venue before the day."""
+    previous: date | None = (await transaction.execute(PREVIOUS_SESSION, {"day": day})).scalar_one()
+    return previous

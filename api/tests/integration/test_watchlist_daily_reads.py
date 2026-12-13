@@ -115,6 +115,8 @@ async def test_each_row_reads_the_entry_s_newest_session_at_its_venue(asha: Pers
         None,
     )
     assert (len(hdfc["trend_1m"]), hdfc["trend_1m"][-1]) == (22, 991.2)
+    since = {(row["change_since"], row["return_1m_since"]) for row in (hdfc, kp_green, on_bse)}
+    assert since == {(None, None)}
     assert [source["source_id"] for source in listed["sources"]] == [
         "nse_bhavcopy_equity",
         "nse_delivery",

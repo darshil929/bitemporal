@@ -42,6 +42,8 @@ const BASE: WatchlistRow = {
   change_1d: 0.3,
   return_1d: 0.0003,
   return_1m: -0.01088,
+  change_since: null,
+  return_1m_since: null,
   delivery_pct_1d: 64.2,
   venue_spread_bps: 5.55,
   is_diverging: false,

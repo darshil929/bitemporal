@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db.database import Database
+from api.services.comparison_days import NO_DAYS, comparison_days
 from api.services.market_reads import read_marts
 from api.services.price_history import LAST_DAY, number
 
@@ -62,9 +63,10 @@ class Source:
 @dataclass(frozen=True)
 class KeyFigures:
     """The venue's newest day up to the published day as traded, how many of the venue's complete
-    trading days it is behind the published day, its change on the adjusted series, its delivery
-    share, the spread to the other venue, the day's verdict, and the sources read; every figure
-    absent where the instrument never traded at the venue."""
+    trading days it is behind the published day, its change on the adjusted series and the session
+    that change is measured from where the instrument skipped some of the venue's sessions, its
+    delivery share, the spread to the other venue, the day's verdict, and the sources read; every
+    figure absent where the instrument never traded at the venue."""
 
     isin: str
     venue: str
@@ -82,6 +84,7 @@ class KeyFigures:
     trade_count: int | None = None
     change_1d: float | None = None
     return_1d: float | None = None
+    change_since: date | None = None
     delivery_pct_1d: float | None = None
     venue_spread_bps: float | None = None
     is_diverging: bool | None = None
@@ -110,6 +113,7 @@ async def key_figures(database: Database, isin: str, venue: str) -> KeyFigures |
             return KeyFigures(isin, venue)
         published = found.published_day
         row = (await transaction.execute(DAY, scope | {"day": day, "published": published})).one()
+        measured_from = await comparison_days(transaction, [found.current_isin], [day])
         names = sources_read(venue, row.delivery_pct_1d, row.venue_spread_bps)
         listed = {
             source.source_id: Source(*source)
@@ -132,6 +136,7 @@ async def key_figures(database: Database, isin: str, venue: str) -> KeyFigures |
             trade_count=row.trade_count,
             change_1d=row.change_1d,
             return_1d=row.return_1d,
+            change_since=measured_from.get((found.current_isin, venue, day), NO_DAYS).change_since,
             delivery_pct_1d=row.delivery_pct_1d,
             venue_spread_bps=number(row.venue_spread_bps),
             is_diverging=row.is_diverging,
