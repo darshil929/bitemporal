@@ -16,6 +16,8 @@ export type InstrumentView = Readonly<{
   venue: Venue;
   range: PriceRange;
   indicators: readonly Indicator[];
+  /** The price card shows its values as a table rather than a chart. */
+  showsTable: boolean;
   showAllActions: boolean;
 }>;
 export type AddressQuery = Record<string, string | string[] | undefined>;
@@ -66,7 +68,8 @@ export function currentListing(
   )[0];
 }
 
-// The venue, range, overlays and action list choice the address names, falling back to defaults.
+// The venue, range, overlays, chart or table and action list choice the address names, falling back
+// to defaults.
 export function instrumentView(
   instrument: Instrument,
   query: AddressQuery,
@@ -78,6 +81,7 @@ export function instrumentView(
       PRICE_RANGES.find((range) => range === query.range) ??
       DEFAULT_PRICE_RANGE,
     indicators: addressIndicators(query.indicators),
+    showsTable: query.view === "table",
     showAllActions: query.actions === "all",
   };
 }
@@ -88,7 +92,8 @@ export function instrumentAddress(isin: string, view: InstrumentView): string {
     view.indicators.length > 0
       ? `&indicators=${view.indicators.join(",")}`
       : "";
-  return `${base}${overlays}${view.showAllActions ? "&actions=all" : ""}`;
+  const table = view.showsTable ? "&view=table" : "";
+  return `${base}${overlays}${table}${view.showAllActions ? "&actions=all" : ""}`;
 }
 
 // The files the key figures were read from, named as the venues publish them.

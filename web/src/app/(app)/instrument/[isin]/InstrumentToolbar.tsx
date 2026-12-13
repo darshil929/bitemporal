@@ -48,3 +48,21 @@ export function InstrumentToolbar({
     </div>
   );
 }
+
+// The price card's choice between its chart and a table of the chart's values, keeping every other
+// choice the address carries.
+export function PriceViewSwitch({
+  isin,
+  view,
+}: Readonly<{ isin: string; view: InstrumentView }>) {
+  return (
+    <SegmentedControl
+      label="View"
+      segments={[false, true].map((showsTable) => ({
+        label: showsTable ? "Table" : "Chart",
+        href: instrumentAddress(isin, { ...view, showsTable }),
+        isSelected: view.showsTable === showsTable,
+      }))}
+    />
+  );
+}
