@@ -114,6 +114,20 @@ test("each criterion the address names is a chip whose removal keeps the rest", 
   );
 });
 
+test("a flag is a chip of its own, and removing any chip keeps the others in their places", async () => {
+  await openScreener({ c: ["is_52w_high:eq:true", "return_3m:gt:0"] });
+
+  expect(
+    screen.getByRole("group", { name: "52-week high today" }),
+  ).toBeDefined();
+  expect(removeHref("Remove 52-week high today")).toBe(
+    "/screener?c=return_3m%3Agt%3A0",
+  );
+  expect(removeHref("Remove Return 3M above 0.00%")).toBe(
+    "/screener?c=is_52w_high%3Aeq%3Atrue",
+  );
+});
+
 test("a screen the API cannot answer is not drawn", async () => {
   api.status = 503;
 

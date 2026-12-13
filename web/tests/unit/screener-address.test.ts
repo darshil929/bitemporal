@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 
+import { figureText, startingCriterion } from "@/lib/screener-criteria";
 import {
   figureColumns,
   isScreenedOn,
@@ -7,6 +8,9 @@ import {
   screenParameters,
   screenSearch,
   screenView,
+  withAdded,
+  withCompaniesOnly,
+  withDefaultGate,
 } from "@/lib/screener-page";
 
 const ADDRESS = {
@@ -20,6 +24,7 @@ test("an address names its screen, defaults filling what it leaves out", () => {
     gate: { figure: "adtv_20d", comparison: "gte", value: 250_000_000 },
     isCompaniesOnly: true,
     criteria: [],
+    flags: [],
     sort: { figure: "adtv_20d", direction: "desc" },
   });
   expect(screenView({ gate: "none", kind: "all" })).toMatchObject({
@@ -52,4 +57,44 @@ test("a criterion on a figure the table always shows marks that column rather th
   expect(
     figureColumns(screenView({ gate: "none", c: "venue_spread_bps:lt:50" })),
   ).toEqual([]);
+});
+
+test("a flag in the address is a criterion of its own, each criterion keeping its place", () => {
+  const view = screenView({
+    c: ["is_52w_high:eq:true", "return_3m:gt:0"],
+  });
+
+  expect(view.flags).toEqual([{ at: 0, flag: "is_52w_high" }]);
+  expect(view.criteria).toEqual([
+    { at: 1, criterion: { figure: "return_3m", comparison: "gt", value: 0 } },
+  ]);
+  expect(figureColumns(view)).toEqual(["return_3m", "adtv_20d"]);
+});
+
+test("a metric added starts at its criterion, and a removed gate or Companies comes back", () => {
+  const search = screenSearch({ gate: "none", kind: "all", page: "3" });
+
+  expect(
+    [
+      "rsi_14",
+      "from_52w_high",
+      "return_3m",
+      "delivery_pct_20d",
+      "venue_spread_bps",
+    ].map((figure) =>
+      startingCriterion(figure as Parameters<typeof startingCriterion>[0]),
+    ),
+  ).toEqual([
+    { figure: "rsi_14", comparison: "lt", value: 70 },
+    { figure: "from_52w_high", comparison: "gt", value: -0.1 },
+    { figure: "return_3m", comparison: "gt", value: 0 },
+    { figure: "delivery_pct_20d", comparison: "gt", value: 50 },
+    { figure: "venue_spread_bps", comparison: "lt", value: 50 },
+  ]);
+  expect(screenHref(withAdded(search, "rsi_14:lt:70"))).toBe(
+    "/screener?gate=none&kind=all&c=rsi_14%3Alt%3A70",
+  );
+  expect(screenHref(withDefaultGate(search))).toBe("/screener?kind=all");
+  expect(screenHref(withCompaniesOnly(search))).toBe("/screener?gate=none");
+  expect(figureText("rsi_14", 68.4234)).toBe("68.4");
 });
