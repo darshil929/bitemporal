@@ -108,9 +108,7 @@ test("renders the selected list, previous-day note, and rows table", async () =>
   expect(screen.getByRole("heading", { name: "Watchlist" })).toBeDefined();
   expect(screen.getByText("31 Dec 2025")).toBeDefined();
   expect(
-    screen.getByText(
-      "Changes against 30 Dec 2025, the previous complete trading day",
-    ),
+    screen.getByText("Changes against 30 Dec 2025, the previous trading day"),
   ).toBeDefined();
   expect(screen.getByTestId("watchlist-table").textContent).toBe("Core: 1");
   expect(screen.getByTestId("add-popover").textContent).toBe("2: INE040A01034");
@@ -121,6 +119,11 @@ test("renders empty state for an empty list and for a person with no lists yet",
   api.rows = { ...ROWS, rows: [] };
   render(await WatchlistPage({ searchParams: Promise.resolve({ list: "2" }) }));
   expect(screen.getByText("No instruments in the Core list")).toBeDefined();
+  expect(
+    screen.getByText(
+      "Add an instrument to follow its daily change against the previous trading day, on either venue it trades at, with an optional alert.",
+    ),
+  ).toBeDefined();
   expect(screen.getByTestId("add-field").textContent).toBe("2: INE040A01034");
 
   cleanup();

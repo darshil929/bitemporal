@@ -140,3 +140,17 @@ test("each rule's threshold and today's figure read in its own unit", () => {
     "Evaluated on the NSE close of each session the venue publishes.",
   );
 });
+
+test("a move measured from a session before the venue's previous one names it", () => {
+  const skipped = { ...HDFC, trade_date: "2026-12-04", return_1d: 0.049893 };
+
+  expect(
+    alertHelp("move_beyond", { ...skipped, change_since: "2026-12-01" }),
+  ).toMatch(/ The move since 1 Dec is \+4\.99%\.$/);
+  expect(
+    alertHelp("move_beyond", { ...skipped, change_since: "2025-12-30" }),
+  ).toMatch(/ The move since 30 Dec 2025 is \+4\.99%\.$/);
+  expect(
+    alertHelp("close_above", { ...skipped, change_since: "2026-12-01" }),
+  ).toMatch(/ Today's close is ₹991\.20\.$/);
+});

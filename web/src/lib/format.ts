@@ -153,6 +153,13 @@ export function formatShortDate(isoDate: string): string {
   return `${day} ${MONTHS[month - 1]}`;
 }
 
+/** The day a figure is measured from, its year given where it differs from the figure's own day. */
+export function formatSinceDate(isoDate: string, figureDate: string): string {
+  return isoDate.slice(0, 4) === figureDate.slice(0, 4)
+    ? formatShortDate(isoDate)
+    : formatDate(isoDate);
+}
+
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** A calendar day with its weekday: `Mon 12 Oct 2026`. */

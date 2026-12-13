@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { WatchlistTable } from "@/app/(app)/watchlist/WatchlistTable";
@@ -9,6 +15,14 @@ import type {
 } from "@/lib/watchlist";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  },
+);
 
 afterEach(cleanup);
 
@@ -150,4 +164,72 @@ test("renders dual-listed, non-primary, single-listed, diverging, superseded, an
     ),
   ).toBeDefined();
   expect(screen.getByText(/NSE bhavcopy, BSE delivery file/)).toBeDefined();
+});
+
+// Taparia Tools on BSE, 4 Dec 2026: no trade on 2 or 3 Dec, and 21 sessions traded since 13 Jul.
+const TAPARIA = rowOf({
+  entry_id: 6,
+  isin: "INE614R01014",
+  venue: "BSE",
+  venues: ["BSE"],
+  primary_venue: "BSE",
+  display_name: "Taparia Tools Ltd",
+  local_symbol: "TAPARIA",
+  trade_date: "2026-12-04",
+  close: 14.73,
+  change_1d: 0.7,
+  return_1d: 0.049893,
+  return_1m: -0.582956,
+  change_since: "2026-12-01",
+  return_1m_since: "2026-07-13",
+  venue_spread_bps: null,
+});
+
+const tableOf = (rows: WatchlistRow[]): WatchlistRows => ({
+  watchlist_id: 2,
+  name: "Core",
+  is_default: false,
+  published_day: "2026-12-04",
+  previous_day: "2026-12-03",
+  triggered: 0,
+  sources: [],
+  rows,
+});
+
+function triggerOf(row: HTMLElement, figure: string): HTMLElement {
+  const trigger = within(row)
+    .getByText(figure)
+    .closest<HTMLElement>("[tabindex='0']");
+  if (!trigger) {
+    throw new Error(`no tooltip on ${figure}`);
+  }
+  return trigger;
+}
+
+test("a change measured from an earlier session names it under the figure and in its tooltip", async () => {
+  render(<WatchlistTable data={tableOf([BASE, TAPARIA])} />);
+  const [, current, skipped] = screen.getAllByRole("row");
+
+  fireEvent.focus(triggerOf(skipped, "+0.70"));
+
+  expect(within(current).queryByText(/^since /)).toBeNull();
+  expect(current.querySelector(".border-dotted")).toBeNull();
+  expect(within(skipped).getByText("since 1 Dec")).toBeDefined();
+  expect(triggerOf(skipped, "+4.99%")).toBeDefined();
+  expect((await screen.findByRole("tooltip")).textContent).toBe(
+    "Against 1 Dec 2026, its last session before 4 Dec 2026",
+  );
+});
+
+test("a 1M return starting before the venue's 21st session back is underlined and names its start", async () => {
+  render(<WatchlistTable data={tableOf([TAPARIA])} />);
+  const [, row] = screen.getAllByRole("row");
+  const month = triggerOf(row, "−58.30%");
+
+  fireEvent.focus(month);
+
+  expect(month.className).toContain("border-dotted");
+  expect((await screen.findByRole("tooltip")).textContent).toBe(
+    "Since 13 Jul 2026, 21 sessions traded",
+  );
 });

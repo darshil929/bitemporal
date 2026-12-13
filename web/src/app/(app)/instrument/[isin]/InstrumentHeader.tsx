@@ -9,7 +9,7 @@ import { StatusPill } from "@/components/status/StatusPill";
 import { VenueBadge } from "@/components/status/VenueBadge";
 import { HeroFigure } from "@/components/values/HeroFigure";
 import type { components } from "@/lib/api";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatSinceDate } from "@/lib/format";
 import {
   type Instrument,
   currentListing,
@@ -113,6 +113,11 @@ export function InstrumentHeader({
           close={day.close}
           change={day.change_1d}
           returnFraction={day.return_1d}
+          since={
+            day.change_since && day.trade_date
+              ? formatSinceDate(day.change_since, day.trade_date)
+              : undefined
+          }
           nullReason={`No trade at ${day.venue}`}
         />
         <div className="flex flex-wrap items-center justify-end gap-2">

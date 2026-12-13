@@ -325,6 +325,20 @@ test("a stale day shows how many trading days it is behind the latest complete d
   expect(header.textContent).not.toContain("NSE complete");
 });
 
+test("a change measured from an earlier session names it beside the return", async () => {
+  await openPage();
+  expect(
+    screen.getByRole("region", { name: "HDFC BANK LTD" }).textContent,
+  ).not.toContain("since");
+
+  cleanup();
+  api.day = { change_since: "2025-12-26" };
+  await openPage();
+
+  const header = screen.getByRole("region", { name: "HDFC BANK LTD" });
+  expect(header.textContent).toContain("+0.30+0.03%since 26 Dec");
+});
+
 test("a partial session flags both the header and the key figures caption", async () => {
   api.day = { is_day_complete: false };
   await openPage();
