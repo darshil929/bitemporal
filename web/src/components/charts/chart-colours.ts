@@ -4,6 +4,7 @@ const THEME_COLOURS = {
   surfaceRaised: "surface-raised",
   border: "border",
   borderStrong: "border-strong",
+  text: "text",
   textMuted: "text-muted",
   textSubtle: "text-subtle",
   up: "up",
