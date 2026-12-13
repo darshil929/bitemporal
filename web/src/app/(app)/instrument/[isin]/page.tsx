@@ -1,4 +1,5 @@
 import { PriceChart } from "@/components/charts/PriceChart";
+import { PriceTable } from "@/components/charts/PriceTable";
 import { InstrumentSearch } from "@/components/controls/InstrumentSearch";
 import { Banner } from "@/components/layout/Banner";
 import { NotFound } from "@/components/layout/NotFound";
@@ -14,7 +15,7 @@ import { serverApiClient } from "@/lib/server-api-client";
 
 import { CorporateActionsCard } from "./CorporateActionsCard";
 import { InstrumentHeader } from "./InstrumentHeader";
-import { InstrumentToolbar } from "./InstrumentToolbar";
+import { InstrumentToolbar, PriceViewSwitch } from "./InstrumentToolbar";
 import { KeyFiguresCard } from "./KeyFiguresCard";
 import { ListingsCard } from "./ListingsCard";
 
@@ -66,6 +67,7 @@ export default async function InstrumentPage({
     market.data?.last_complete_day ?? market.data?.published_day ?? null;
   const unhandledNotice = unhandledActionNotice(prices.data.days, actions.data);
   const singleVenue = isSingleVenue(instrument);
+  const viewSwitch = <PriceViewSwitch isin={instrument.isin} view={view} />;
   return (
     <>
       <InstrumentHeader
@@ -79,11 +81,20 @@ export default async function InstrumentPage({
           <Banner tone="flag">{unhandledNotice}</Banner>
         ) : null}
         <div className="grid grid-cols-1 items-start gap-section xl:grid-cols-[minmax(0,1fr)_360px]">
-          <PriceChart
-            history={prices.data}
-            actions={actions.data}
-            indicators={view.indicators}
-          />
+          {view.showsTable ? (
+            <PriceTable
+              history={prices.data}
+              indicators={view.indicators}
+              viewSwitch={viewSwitch}
+            />
+          ) : (
+            <PriceChart
+              history={prices.data}
+              actions={actions.data}
+              indicators={view.indicators}
+              viewSwitch={viewSwitch}
+            />
+          )}
           <KeyFiguresCard day={day.data} isSingleListed={singleVenue} />
         </div>
       </div>

@@ -30,6 +30,8 @@ type DataTableProps<Row> = Readonly<{
   rowHeight?: keyof typeof ROW_HEIGHTS;
   /** Under the rows, such as their count and order. */
   footer?: ReactNode;
+  /** The rows scroll beneath a header held in place past this height, in pixels. */
+  maxHeight?: number;
 }>;
 
 function HeaderMarks<Row>({
@@ -61,9 +63,16 @@ export function DataTable<Row>({
   isFlagged,
   rowHeight = 40,
   footer,
+  maxHeight,
 }: DataTableProps<Row>) {
   return (
-    <div className="overflow-hidden rounded-sm border border-border bg-surface-raised">
+    <div
+      className={cn(
+        "rounded-sm border border-border bg-surface-raised",
+        maxHeight === undefined ? "overflow-hidden" : "overflow-y-auto",
+      )}
+      style={maxHeight === undefined ? undefined : { maxHeight }}
+    >
       <table className="w-full table-fixed border-collapse">
         <caption className="sr-only">{caption}</caption>
         <colgroup>
@@ -74,7 +83,12 @@ export function DataTable<Row>({
             />
           ))}
         </colgroup>
-        <thead className="bg-surface-sunken">
+        <thead
+          className={cn(
+            "bg-surface-sunken",
+            maxHeight !== undefined && "sticky top-0 z-[1]",
+          )}
+        >
           <tr className="border-b border-border">
             {columns.map((column) => (
               <th

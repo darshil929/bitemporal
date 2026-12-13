@@ -5,6 +5,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import InstrumentLoading from "@/app/(app)/instrument/[isin]/loading";
@@ -137,13 +138,18 @@ vi.mock("@/components/charts/PriceChart", () => ({
   PriceChart: ({
     history,
     indicators,
+    viewSwitch,
   }: {
     history: { venue: string; range: string };
     indicators?: string[];
+    viewSwitch?: ReactNode;
   }) => (
-    <div data-testid="price-chart">
-      {[history.venue, history.range, ...(indicators ?? [])].join(" ")}
-    </div>
+    <>
+      <div data-testid="price-chart">
+        {[history.venue, history.range, ...(indicators ?? [])].join(" ")}
+      </div>
+      {viewSwitch}
+    </>
   ),
 }));
 vi.mock("@/lib/server-api-client", () => ({
@@ -267,6 +273,27 @@ test("the overlays the address names reach the chart, every link keeps them, and
   expect(push).toHaveBeenCalledWith(
     `/instrument/${ISIN}?venue=NSE&range=1Y&indicators=sma_20,sma_50,bollinger_20`,
     { scroll: false },
+  );
+});
+
+test("the address can show the chart's values as a table, and every link keeps the choice", async () => {
+  await openPage();
+  expect(hrefOf("Table", "View")).toBe(
+    `/instrument/${ISIN}?venue=NSE&range=6M&view=table`,
+  );
+
+  cleanup();
+  await openPage({ range: "1Y", view: "table" });
+
+  expect(screen.queryByTestId("price-chart")).toBeNull();
+  expect(
+    screen.getByRole("table", { name: "NSE prices by day, newest first" }),
+  ).toBeDefined();
+  expect(hrefOf("Chart", "View")).toBe(
+    `/instrument/${ISIN}?venue=NSE&range=1Y`,
+  );
+  expect(hrefOf("BSE", "Venue")).toBe(
+    `/instrument/${ISIN}?venue=BSE&range=1Y&view=table`,
   );
 });
 

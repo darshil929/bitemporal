@@ -176,6 +176,8 @@ type PriceChartProps = Readonly<{
   actions?: readonly CorporateAction[];
   /** The overlays drawn on the price axis, from the API's figures for each day. */
   indicators?: readonly Indicator[];
+  /** The choice between this chart and a table of its values. */
+  viewSwitch?: ReactNode;
 }>;
 
 // One venue's candles, adjusted for every later split and bonus, with the shares traded under
@@ -185,6 +187,7 @@ export function PriceChart({
   history,
   actions = NO_ACTIONS,
   indicators = NO_INDICATORS,
+  viewSwitch,
 }: PriceChartProps) {
   const { venue, days, venue_spread_median_bps: spreadMedian } = history;
   const hasSpread = spreadMedian !== null;
@@ -343,6 +346,7 @@ export function PriceChart({
             </span>
           ))}
         </div>
+        {viewSwitch ? <div className="ml-auto">{viewSwitch}</div> : null}
       </div>
       {shown ? <DayReadout day={shown} /> : null}
       <div
