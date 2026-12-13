@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db.database import Database
 from api.services.daily_feature_rows import SYMBOL, UNHANDLED_ACTIONS, UNHANDLED_ACTIONS_JOIN
+from api.services.key_figures import DELIVERY_SOURCES, PRICE_SOURCES, SOURCES, Source
 from api.services.market_reads import read_marts
 from api.services.trading_days import resolve_market_day
 
@@ -161,16 +162,29 @@ class Strictest:
     screened: int
 
 
+# The daily features are computed from both venues' bhavcopies and delivery files.
+FEATURE_SOURCES = [*PRICE_SOURCES.values(), *DELIVERY_SOURCES.values()]
+# An ISIN issued to a fund's units begins with this; a company's with INE.
+FUND_ISIN_PREFIX = "INF"
+
+
+def is_fund(isin: str) -> bool:
+    return isin.startswith(FUND_ISIN_PREFIX)
+
+
 @dataclass(frozen=True)
 class ScreenResult:
-    """A page of the instruments passing a screen, how many pass it in all, and the strictest
-    criterion where none does."""
+    """A page of the instruments passing a screen, how many pass it of how many the day holds of the
+    screen's kind, the strictest criterion where none passes, and the sources the figures are
+    computed from."""
 
     day: date | None
     matched: int
+    screened: int
     page: int
     rows: tuple[dict[str, Any], ...]
     strictest: Strictest | None
+    sources: tuple[Source, ...] = ()
 
 
 def scope(screen: Screen) -> list[str]:
@@ -207,9 +221,15 @@ def statement(screen: Screen) -> tuple[TextClause, dict[str, Any]]:
             where {" and ".join([*scope(screen), *tests])}
         ),
         counted as (select count(*) as matched from passing),
+        scoped as (
+            select count(*) as screened
+            from mart_daily_features as features
+            inner join mart_instruments as instruments on instruments.isin = features.isin
+            where {" and ".join(scope(screen))}
+        ),
         page as (select * from passing as features order by {order} limit :limit offset :offset)
-        select counted.matched, shown.*
-        from counted left join lateral (
+        select counted.matched, scoped.screened, shown.*
+        from counted cross join scoped left join lateral (
             select
                 features.isin, features.display_name, features.primary_venue, features.close,
                 features.return_1d, features.venue_spread_bps, features.is_diverging,
@@ -280,7 +300,7 @@ async def run_screen(database: Database, screen: Screen) -> ScreenResult:
     async def read(transaction: AsyncSession) -> ScreenResult:
         day = (await resolve_market_day(transaction)).last_complete_day
         if day is None:
-            return ScreenResult(None, 0, screen.page, (), None)
+            return ScreenResult(None, 0, 0, screen.page, (), None)
         await transaction.execute(
             text("select set_config('statement_timeout', :timeout, true)"),
             {"timeout": QUERY_TIMEOUT},
@@ -293,8 +313,19 @@ async def run_screen(database: Database, screen: Screen) -> ScreenResult:
             if isinstance(error.orig, QueryCanceled):
                 raise ScreenTimedOut from error
             raise
-        rows = tuple(dict(row._mapping) for row in found if row.isin is not None)
-        return ScreenResult(day, found[0].matched, screen.page, rows, excluding)
+        rows = tuple(
+            dict(row._mapping) | {"is_fund": is_fund(row.isin)}
+            for row in found
+            if row.isin is not None
+        )
+        listed = {
+            source.source_id: Source(*source)
+            for source in await transaction.execute(SOURCES, {"sources": FEATURE_SOURCES})
+        }
+        sources = tuple(listed[name] for name in FEATURE_SOURCES if name in listed)
+        return ScreenResult(
+            day, found[0].matched, found[0].screened, screen.page, rows, excluding, sources
+        )
 
     return await read_marts(database, read)
 

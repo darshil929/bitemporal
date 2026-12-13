@@ -99,10 +99,17 @@ async def test_a_screen_holds_companies_past_the_gate_most_traded_first(
     expected = passing(seeded_models)
     assert expected
     assert [row["isin"] for row in body["rows"]] == expected
-    assert body["matched"] == len(expected)
+    assert (body["matched"], body["screened"]) == (len(expected), screened(seeded_models))
     assert all(row["figures"]["adtv_20d"] >= 250_000_000 for row in body["rows"])
     assert body["rows"][0]["symbol"]
     assert body["strictest"] is None
+    assert {row["is_fund"] for row in body["rows"]} == {False}
+    assert [source["source_id"] for source in body["sources"]] == [
+        "bse_bhavcopy_equity",
+        "nse_bhavcopy_equity",
+        "bse_delivery",
+        "nse_delivery",
+    ]
 
 
 async def test_a_named_sort_orders_the_screen(
@@ -157,7 +164,7 @@ async def test_an_empty_screen_names_the_criterion_excluding_the_rest(
 
     rest = passing(seeded_models, "and return_3m > 0")
     assert rest
-    assert (body["matched"], body["rows"]) == (0, [])
+    assert (body["matched"], body["screened"], body["rows"]) == (0, screened(seeded_models), [])
     assert body["strictest"] == {
         "criterion": "return_1d:gt:10",
         "is_gate": False,
@@ -178,6 +185,12 @@ async def test_the_gate_is_named_where_it_alone_empties_a_screen(
         "passing_the_rest": screened(seeded_models, "and return_1d > -1"),
         "screened": screened(seeded_models),
     }
+
+
+def test_a_fund_is_told_from_a_company_by_its_isin() -> None:
+    assert [
+        screener_queries.is_fund(isin) for isin in ("INF204KB17I5", "INE040A01034", "IN9155A01020")
+    ] == [True, False, False]
 
 
 def test_the_strictest_criterion_is_one_of_the_screen_before_the_gate() -> None:

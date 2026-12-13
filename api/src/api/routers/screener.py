@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 
 from api.dependencies import DatabaseDependency, SignedInDependency, signed_in
+from api.schemas.key_figures import SourceResponse
 from api.schemas.saved_screener_views import (
     SavedViewChangeRequest,
     SavedViewRequest,
@@ -95,11 +96,13 @@ async def screen(
     return ScreenerResponse(
         day=found.day,
         matched=found.matched,
+        screened=found.screened,
         page=found.page,
         page_size=PAGE_SIZE,
         row_cap=ROW_CAP,
         rows=[ScreenedRowResponse.model_validate(row) for row in found.rows],
         strictest=strictest,
+        sources=[SourceResponse.model_validate(source) for source in found.sources],
     )
 
 

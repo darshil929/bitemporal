@@ -2103,7 +2103,7 @@ export interface components {
          * @description An instrument passing the screen: its name and symbol, the venue its figures were computed
          *     on, the close as traded and the day's return there, the spread between the venues, and each
          *     figure the screen names. Whether it trades below the liquidity gate, unknown before twenty days
-         *     of trading; the adjusted closes of its last 64 bars on that venue, oldest first, absent before
+         *     of trading; whether it is a fund's units; the adjusted closes of its last 64 bars on that venue, oldest first, absent before
          *     64; and the unhandled corporate actions after the earliest bar those closes or its figures
          *     read, newest first.
          */
@@ -2120,6 +2120,8 @@ export interface components {
             is_below_gate: boolean | null;
             /** Is Diverging */
             is_diverging: boolean | null;
+            /** Is Fund */
+            is_fund: boolean;
             /** Isin */
             isin: string;
             /** Primary Venue */
@@ -2138,8 +2140,9 @@ export interface components {
         /**
          * ScreenerResponse
          * @description A page of the instruments passing a screen on the latest day complete at every venue in
-         *     session, absent before the first publish, and how many pass it in all; the pages stop at the
-         *     row cap. Where nothing passes, the strictest criterion, absent where removing any one admits
+         *     session, absent before the first publish, how many pass it in all and of how many the day holds
+         *     of the screen's kind, and the sources its figures are computed from; the pages stop at the row
+         *     cap. Where nothing passes, the strictest criterion, absent where removing any one admits
          *     nothing.
          */
         ScreenerResponse: {
@@ -2155,6 +2158,10 @@ export interface components {
             row_cap: number;
             /** Rows */
             rows: components["schemas"]["ScreenedRowResponse"][];
+            /** Screened */
+            screened: number;
+            /** Sources */
+            sources: components["schemas"]["SourceResponse"][];
             strictest: components["schemas"]["StrictestCriterionResponse"] | null;
         };
         /** ScreenerUnavailable */
