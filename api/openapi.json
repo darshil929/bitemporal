@@ -363,7 +363,7 @@
         "type": "object"
       },
       "CorporateActionResponse": {
-        "description": "An action with its terms as an announcement states them, the factor it applies to earlier\nprices or the dividend in rupees a share, the venue's own text where its terms are unknown, who\nreported it, whether the two venues' records differ, whether its factor is applied, and the\nsource of the record shown, absent for a fund's unit split read from the prices.",
+        "description": "An action with its terms as an announcement states them, the factor it applies to earlier\nprices or the dividend in rupees a share, the venue's own text for a buyback or where its terms\nare unknown, who reported it, whether the two venues' records differ, whether its factor is applied, and the\nsource of the record shown, absent for a fund's unit split read from the prices.",
         "properties": {
           "action_type": {
             "enum": [
@@ -372,6 +372,7 @@
               "consolidation",
               "rights",
               "dividend",
+              "buyback",
               "unhandled"
             ],
             "title": "Action Type",

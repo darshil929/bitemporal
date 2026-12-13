@@ -152,7 +152,9 @@ async def test_a_mover_lists_the_unhandled_actions_its_return_runs_through(
     )
 
     monkeypatch.setattr(market_summary, "RETURN_LOOKBACK_BARS", 63)
-    rows = (await summary()).json()["moved_down"]["rows"]
+    monkeypatch.setattr(market_summary, "MOVERS", 40)
+    widened = (await summary()).json()
+    rows = [row for side in ("moved_up", "moved_down") for row in widened[side]["rows"]]
 
     listed = 0
     for row in rows:

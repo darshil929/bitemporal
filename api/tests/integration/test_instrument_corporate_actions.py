@@ -70,6 +70,23 @@ async def test_an_unhandled_action_keeps_the_venues_text_and_applies_no_factor(
     assert unhandled == [("unhandled", "both", "Spin Off", None)]
 
 
+async def test_a_buyback_is_listed_as_one_with_no_terms_and_no_factor(actions: Actions) -> None:
+    found = await listed(actions, "INE009A01021")
+
+    buybacks = [
+        (
+            action["action_type"],
+            action["reported_by"],
+            action["terms"],
+            action["adjustment_factor"],
+            action["is_applied"],
+        )
+        for action in found
+        if action["ex_date"] == "2025-11-14"
+    ]
+    assert buybacks == [("buyback", "both", None, None, None)]
+
+
 async def test_a_replaced_isin_lists_the_change_that_replaced_it(actions: Actions) -> None:
     found = await listed(actions, "INE296A01024")
 

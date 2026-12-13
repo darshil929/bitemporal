@@ -18,6 +18,7 @@ pytestmark = pytest.mark.anyio
 StartApi = Callable[[ApiSettings], AbstractAsyncContextManager[httpx.AsyncClient]]
 Screener = Callable[..., Awaitable[httpx.Response]]
 
+TATA_MOTORS = "INE155A01022"
 LAST_COMPLETE_DAY = (
     "select trade_date from mart_trading_days group by trade_date having bool_and(is_complete)"
     " order by trade_date desc limit 1"
@@ -209,16 +210,27 @@ async def test_each_row_carries_its_trend_and_the_unhandled_actions_its_figures_
     assert any(row["unhandled_actions"] for row in rows)
 
 
+async def test_a_buyback_is_not_listed_as_an_unhandled_action(screener: Screener) -> None:
+    rows = (await screener()).json()["rows"]
+
+    listed = {
+        (row["isin"], action["ex_date"], action["purpose"])
+        for row in rows
+        for action in row["unhandled_actions"]
+    }
+    assert listed == {(TATA_MOTORS, "2025-10-14", "Spin Off")}
+
+
 async def test_a_figure_reaching_further_back_widens_the_actions_listed(
     screener: Screener, seeded_models: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(screener_queries, "TREND_BARS", 40)
+    monkeypatch.setattr(screener_queries, "TREND_BARS", 55)
 
     short = (await screener()).json()["rows"]
     long = (await screener(("sort", "return_1y:desc"))).json()["rows"]
 
     assert [shown_detail(row) for row in short] == [
-        row_detail(seeded_models, row, 39) for row in short
+        row_detail(seeded_models, row, 54) for row in short
     ]
     assert [shown_detail(row) for row in long] == [
         row_detail(seeded_models, row, 252) for row in long
