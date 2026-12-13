@@ -17,6 +17,7 @@ import {
   formatReturn,
   formatShortDate,
   formatShortDateTime,
+  formatSinceDate,
   formatTimeRange,
   formatVolume,
 } from "@/lib/format";
@@ -90,6 +91,11 @@ describe("days and moments", () => {
 
   test("a day beside a figure reads day and short month", () => {
     expect(formatShortDate("2025-06-13")).toBe("13 Jun");
+  });
+
+  test("a day a figure is measured from gives its year where it differs", () => {
+    expect(formatSinceDate("2026-12-01", "2026-12-04")).toBe("1 Dec");
+    expect(formatSinceDate("2024-12-30", "2025-07-14")).toBe("30 Dec 2024");
   });
 
   test("a moment reads in India time", () => {

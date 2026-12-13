@@ -26,7 +26,7 @@ type WatchlistPageProps = Readonly<{
 }>;
 
 // A person's selected watchlist with daily figures on each entry's venue, changes measured against
-// the previous complete trading day, and any failed or stale sync banner.
+// the previous trading day, and any failed or stale sync banner.
 export default async function WatchlistPage({
   searchParams,
 }: WatchlistPageProps) {
@@ -77,8 +77,8 @@ export default async function WatchlistPage({
             {publishedDay ? <AsOfStamp isoDate={publishedDay} /> : null}
             {previousDay ? (
               <span className="text-header font-normal text-text-subtle">
-                Changes against {formatDate(previousDay)}, the previous complete
-                trading day
+                Changes against {formatDate(previousDay)}, the previous trading
+                day
               </span>
             ) : null}
           </>
@@ -98,7 +98,7 @@ export default async function WatchlistPage({
         <div className="rounded-sm border border-border bg-surface-raised p-card">
           <EmptyState
             title={emptyListTitle(listName)}
-            text="Add an instrument to follow its daily change against the previous complete trading day, on either venue it trades at, with an optional alert."
+            text="Add an instrument to follow its daily change against the previous trading day, on either venue it trades at, with an optional alert."
             action={
               <div className="flex gap-2">
                 <AddInstrumentField {...adding} />

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactElement } from "react";
 
 import { Tooltip } from "@/components/layout/Tooltip";
 import { AlertStatus } from "@/components/status/AlertStatus";
@@ -12,8 +13,10 @@ import { InstrumentCell } from "@/components/values/InstrumentCell";
 import { NullValue } from "@/components/values/NullValue";
 import { PriceCell } from "@/components/values/PriceCell";
 import { StaleValue } from "@/components/values/StaleValue";
-import { formatDeliveryShare } from "@/lib/format";
+import { formatDeliveryShare, formatShortDate } from "@/lib/format";
 import {
+  changeSinceNote,
+  monthSinceNote,
   pausedReasonText,
   watchlistFooterSummary,
   type WatchlistRow,
@@ -23,6 +26,8 @@ import {
 import { AlertCell } from "./AlertCell";
 import { EntryMenu } from "./EntryMenu";
 import { VenueChip } from "./VenueChip";
+
+import { cn } from "cn";
 
 function InstrumentSummary({ row }: Readonly<{ row: WatchlistRow }>) {
   return (
@@ -55,6 +60,63 @@ function CloseCell({ row }: Readonly<{ row: WatchlistRow }>) {
   }
   return (
     <PriceCell value={row.close} nullReason={`No close on ${row.venue}`} />
+  );
+}
+
+// A figure measured from a session the header does not name, that session in its tooltip.
+function Measured({
+  note,
+  isUnderlined = false,
+  children,
+}: Readonly<{
+  note: string | null;
+  isUnderlined?: boolean;
+  children: ReactElement;
+}>) {
+  if (!note) {
+    return children;
+  }
+  return (
+    <Tooltip text={note}>
+      <span
+        tabIndex={0}
+        className={cn(
+          "inline-flex",
+          isUnderlined && "border-b border-dotted border-text-subtle pb-px",
+        )}
+      >
+        {children}
+      </span>
+    </Tooltip>
+  );
+}
+
+function changeNote(row: WatchlistRow): string | null {
+  return row.change_since && row.trade_date
+    ? changeSinceNote(row.change_since, row.trade_date)
+    : null;
+}
+
+function ChangeCell({ row }: Readonly<{ row: WatchlistRow }>) {
+  const change = (
+    <DeltaCell
+      value={row.change_1d}
+      kind="change"
+      nullReason="No previous session to measure a change against"
+    />
+  );
+  if (!row.change_since) {
+    return change;
+  }
+  return (
+    <Measured note={changeNote(row)}>
+      <span className="inline-flex flex-col items-end gap-px leading-[1.2]">
+        {change}
+        <span className="text-caption whitespace-nowrap text-text-muted">
+          since {formatShortDate(row.change_since)}
+        </span>
+      </span>
+    </Measured>
   );
 }
 
@@ -111,13 +173,7 @@ const COLUMNS: readonly DataTableColumn<WatchlistRow>[] = [
     header: "Change",
     width: "84px",
     align: "end",
-    cell: (row) => (
-      <DeltaCell
-        value={row.change_1d}
-        kind="change"
-        nullReason="No previous session to measure a change against"
-      />
-    ),
+    cell: (row) => <ChangeCell row={row} />,
   },
   {
     key: "ret1d",
@@ -125,11 +181,13 @@ const COLUMNS: readonly DataTableColumn<WatchlistRow>[] = [
     width: "80px",
     align: "end",
     cell: (row) => (
-      <DeltaCell
-        value={row.return_1d}
-        kind="return"
-        nullReason="No previous session for a 1D return"
-      />
+      <Measured note={changeNote(row)}>
+        <DeltaCell
+          value={row.return_1d}
+          kind="return"
+          nullReason="No previous session for a 1D return"
+        />
+      </Measured>
     ),
   },
   {
@@ -138,11 +196,16 @@ const COLUMNS: readonly DataTableColumn<WatchlistRow>[] = [
     width: "80px",
     align: "end",
     cell: (row) => (
-      <DeltaCell
-        value={row.return_1m}
-        kind="return"
-        nullReason="Fewer than 22 sessions for a 1M return"
-      />
+      <Measured
+        note={row.return_1m_since ? monthSinceNote(row.return_1m_since) : null}
+        isUnderlined
+      >
+        <DeltaCell
+          value={row.return_1m}
+          kind="return"
+          nullReason="Fewer than 22 sessions for a 1M return"
+        />
+      </Measured>
     ),
   },
   {

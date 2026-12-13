@@ -16,6 +16,8 @@ type HeroFigureProps = Readonly<{
   change: number | null;
   /** The return as a fraction. */
   returnFraction: number | null;
+  /** The session the change is measured from, where it is not the venue's previous one. */
+  since?: string;
   nullReason: string;
 }>;
 
@@ -40,6 +42,7 @@ export function HeroFigure({
   close,
   change,
   returnFraction,
+  since,
   nullReason,
 }: HeroFigureProps) {
   const price = close === null ? null : formatPrice(close);
@@ -65,6 +68,11 @@ export function HeroFigure({
         }
         nullReason={nullReason}
       />
+      {since ? (
+        <span className="text-cell text-text-subtle tabular-nums">
+          since {since}
+        </span>
+      ) : null}
     </div>
   );
 }
