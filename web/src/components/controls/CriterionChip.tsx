@@ -21,6 +21,7 @@ import {
 import {
   COMPARISON_ORDER,
   COMPARISONS,
+  describeCriterion,
   type Criterion,
   FIGURES,
   isComparison,
@@ -46,13 +47,6 @@ type CriterionChipProps = Readonly<{
 
 const CHIP =
   "inline-flex h-7 items-center gap-1.5 rounded-sm border pl-2.5 text-header font-normal whitespace-nowrap";
-
-/** How a criterion reads aloud: `Return 3M above 0.00%`. */
-export function describeCriterion(criterion: Criterion): string {
-  const { label } = FIGURES[criterion.figure];
-  const { words } = COMPARISONS[criterion.comparison];
-  return `${label} ${words} ${thresholdText(criterion)}`;
-}
 
 function GateMark() {
   return <Lock aria-hidden="true" className="size-3 text-text-muted" />;

@@ -1,7 +1,10 @@
 import type { components, paths } from "@/lib/api";
+import { formatCount } from "@/lib/format";
 import {
   type Criterion,
+  describeCriterion,
   type FigureName,
+  FLAGS,
   type FlagName,
   readCriterion,
   readFlag,
@@ -160,4 +163,67 @@ export function withCompaniesOnly(search: URLSearchParams): URLSearchParams {
   next.delete("page");
   next.delete("kind");
   return next;
+}
+
+export const GATE_OFF_NOTE =
+  "The liquidity gate is off. Instruments below ₹25 Cr of 20-day average traded value are included, and a close on a thin day may not be a price that could have been dealt at.";
+export const NO_MATCHES = "No instrument matches every criterion";
+
+/** The count over the results: those passing of those screened, or the rows shown of those passing. */
+export function screenCount(screen: Screen): string {
+  return screen.matched > screen.row_cap
+    ? `${formatCount(screen.row_cap)} of ${formatCount(screen.matched)} instruments`
+    : `${formatCount(screen.matched)} of ${formatCount(screen.screened)} instruments`;
+}
+
+export function rowCapNote(screen: Screen): string {
+  return `The view matches ${formatCount(screen.matched)} instruments and results stop at ${formatCount(screen.row_cap)}. Add a criterion to see the rest.`;
+}
+
+function listed(parts: readonly string[]): string {
+  return parts.length < 2
+    ? parts.join("")
+    : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
+function isSame(a: Criterion, b: Criterion | null): boolean {
+  return (
+    b !== null &&
+    a.figure === b.figure &&
+    a.comparison === b.comparison &&
+    a.value === b.value
+  );
+}
+
+/** Why a screen nothing passes is empty: how many pass every criterion but the one excluding them. */
+export function noMatchesText(screen: Screen, view: ScreenView): string {
+  const strictest = screen.strictest;
+  if (strictest === null) {
+    return "Removing any one of them still leaves none.";
+  }
+  const named = readCriterion(strictest.criterion);
+  const flagged = readFlag(strictest.criterion);
+  const items = [
+    ...view.criteria.map(({ at, criterion }) => ({
+      at,
+      text: describeCriterion(criterion),
+      isStrictest: !strictest.is_gate && isSame(criterion, named),
+    })),
+    ...view.flags.map(({ at, flag }) => ({
+      at,
+      text: FLAGS[flag],
+      isStrictest: !strictest.is_gate && flag === flagged,
+    })),
+  ].sort((a, b) => a.at - b.at);
+  const excluding = strictest.is_gate
+    ? "The liquidity gate"
+    : (items.find((item) => item.isStrictest)?.text ?? strictest.criterion);
+  const rest = [
+    ...(view.gate && !strictest.is_gate ? ["the gate"] : []),
+    ...items.filter((item) => !item.isStrictest).map((item) => item.text),
+  ];
+  if (rest.length === 0) {
+    return `${excluding} excludes every one of the ${formatCount(strictest.screened)} instruments.`;
+  }
+  return `${formatCount(strictest.passing_the_rest)} of ${formatCount(strictest.screened)} pass ${listed(rest)}. ${excluding} excludes every one of them.`;
 }

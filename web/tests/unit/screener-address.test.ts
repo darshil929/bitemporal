@@ -4,6 +4,8 @@ import { figureText, startingCriterion } from "@/lib/screener-criteria";
 import {
   figureColumns,
   isScreenedOn,
+  noMatchesText,
+  type Screen,
   screenHref,
   screenParameters,
   screenSearch,
@@ -97,4 +99,51 @@ test("a metric added starts at its criterion, and a removed gate or Companies co
   expect(screenHref(withDefaultGate(search))).toBe("/screener?kind=all");
   expect(screenHref(withCompaniesOnly(search))).toBe("/screener?gate=none");
   expect(figureText("rsi_14", 68.4234)).toBe("68.4");
+});
+
+const EMPTY: Screen = {
+  day: "2025-12-31",
+  matched: 0,
+  screened: 34,
+  page: 1,
+  page_size: 50,
+  row_cap: 500,
+  rows: [],
+  strictest: null,
+  sources: [],
+};
+
+test("an empty screen names the criterion excluding the rest, the gate, or neither", () => {
+  const gateNamed = screenView({
+    c: ["return_1d:gt:0.03", "delivery_pct_20d:gt:60"],
+  });
+  const strictest = { is_gate: true, passing_the_rest: 2, screened: 34 };
+
+  expect(
+    noMatchesText(
+      {
+        ...EMPTY,
+        strictest: { ...strictest, criterion: "adtv_20d:gte:250000000" },
+      },
+      gateNamed,
+    ),
+  ).toBe(
+    "2 of 34 pass Return 1D above 3.00% and Delivery 20D above 60.0%. The liquidity gate excludes every one of them.",
+  );
+  expect(noMatchesText(EMPTY, gateNamed)).toBe(
+    "Removing any one of them still leaves none.",
+  );
+  expect(
+    noMatchesText(
+      {
+        ...EMPTY,
+        strictest: {
+          ...strictest,
+          is_gate: false,
+          criterion: "is_52w_low:eq:true",
+        },
+      },
+      screenView({ gate: "none", c: "is_52w_low:eq:true" }),
+    ),
+  ).toBe("52-week low today excludes every one of the 34 instruments.");
 });

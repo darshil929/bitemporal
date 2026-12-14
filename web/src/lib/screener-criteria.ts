@@ -175,6 +175,13 @@ export function startingCriterion(figure: FigureName): Criterion {
   }
 }
 
+/** How a criterion reads aloud: `Return 3M above 0.00%`. */
+export function describeCriterion(criterion: Criterion): string {
+  const { label } = FIGURES[criterion.figure];
+  const { words } = COMPARISONS[criterion.comparison];
+  return `${label} ${words} ${thresholdText(criterion)}`;
+}
+
 /** The threshold as a chip reads it: `₹25 Cr`, `0.00%`, `50.0%`, `70`. */
 export function thresholdText({ figure, value }: Criterion): string {
   return figureText(figure, value);

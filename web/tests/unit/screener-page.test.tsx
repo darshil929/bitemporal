@@ -7,6 +7,7 @@ import type { Screen } from "@/lib/screener-page";
 const api = vi.hoisted(() => ({
   query: null as Record<string, unknown> | null,
   status: 200,
+  screen: {} as Partial<Screen>,
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -50,13 +51,14 @@ vi.mock("@/lib/server-api-client", () => ({
             sebi_curation_ref: null,
           },
         ],
+        ...api.screen,
       };
       return { data: found, response };
     },
   }),
 }));
 
-beforeEach(() => Object.assign(api, { query: null, status: 200 }));
+beforeEach(() => Object.assign(api, { query: null, status: 200, screen: {} }));
 afterEach(cleanup);
 
 async function openScreener(search: Record<string, string | string[]> = {}) {
@@ -126,6 +128,43 @@ test("a flag is a chip of its own, and removing any chip keeps the others in the
   expect(removeHref("Remove Return 3M above 0.00%")).toBe(
     "/screener?c=is_52w_high%3Aeq%3Atrue",
   );
+});
+
+test("an empty screen names what excludes it, a removed gate and the row cap say so", async () => {
+  api.screen = {
+    matched: 0,
+    strictest: {
+      criterion: "delivery_pct_20d:gt:80",
+      is_gate: false,
+      passing_the_rest: 21,
+      screened: 34,
+    },
+  };
+  await openScreener({ c: ["return_3m:gt:0", "delivery_pct_20d:gt:80"] });
+
+  expect(
+    screen.getByText("No instrument matches every criterion"),
+  ).toBeDefined();
+  expect(
+    screen.getByText(
+      "21 of 34 pass the gate and Return 3M above 0.00%. Delivery 20D above 80.0% excludes every one of them.",
+    ),
+  ).toBeDefined();
+  expect(screen.queryByText(/^The liquidity gate is off/)).toBeNull();
+  cleanup();
+
+  api.screen = { matched: 1284 };
+  await openScreener({ gate: "none" });
+
+  expect(screen.getByText("500 of 1,284 instruments")).toBeDefined();
+  expect(
+    screen.getByText(/^The liquidity gate is off\. Instruments below ₹25 Cr/),
+  ).toBeDefined();
+  expect(
+    screen.getByText(
+      "The view matches 1,284 instruments and results stop at 500. Add a criterion to see the rest.",
+    ),
+  ).toBeDefined();
 });
 
 test("a screen the API cannot answer is not drawn", async () => {
