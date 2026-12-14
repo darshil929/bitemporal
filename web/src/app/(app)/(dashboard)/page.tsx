@@ -1,0 +1,63 @@
+import { Banner } from "@/components/layout/Banner";
+import { PageFooter } from "@/components/layout/PageFooter";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { DataStatusBanner } from "@/components/status/DataStatusBanner";
+import { DayCompleteness } from "@/components/status/DayCompleteness";
+import { AsOfStamp } from "@/components/values/AsOfStamp";
+import { incompleteDayNotice } from "@/lib/dashboard";
+import { requireSession } from "@/lib/page-access";
+import { serverApiClient } from "@/lib/server-api-client";
+
+import { BreadthCard } from "./BreadthCard";
+
+// The market on the published day: each venue's verdict on it, then breadth on the last day
+// complete at both venues.
+export default async function DashboardPage() {
+  const [person, api] = await Promise.all([
+    requireSession(),
+    serverApiClient(),
+  ]);
+  const [market, summary, status] = await Promise.all([
+    api.GET("/market/day"),
+    api.GET("/market/summary"),
+    api.GET("/data/status"),
+  ]);
+  if (!market.data || !summary.data) {
+    throw new Error(
+      `The market reads failed with ${market.response.status} and ${summary.response.status}`,
+    );
+  }
+  const notice = incompleteDayNotice(market.data);
+  return (
+    <>
+      <PageHeader
+        title="Market"
+        trailing={
+          market.data.published_day ? (
+            <>
+              <AsOfStamp isoDate={market.data.published_day} />
+              {market.data.venues.map((venue) => (
+                <DayCompleteness
+                  key={venue.venue}
+                  venue={venue.venue}
+                  isComplete={venue.is_complete}
+                />
+              ))}
+            </>
+          ) : null
+        }
+      />
+      {status.data ? (
+        <DataStatusBanner
+          status={status.data}
+          isAdmin={person.role === "admin"}
+        />
+      ) : null}
+      {notice ? <Banner>{notice}</Banner> : null}
+      <div className="grid grid-cols-1 items-stretch gap-section xl:grid-cols-2">
+        <BreadthCard summary={summary.data} />
+      </div>
+      <PageFooter />
+    </>
+  );
+}
