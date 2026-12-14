@@ -102,6 +102,9 @@ const api = vi.hoisted(() => ({
   status: null as DataStatus | null,
 }));
 
+vi.mock("@/app/(app)/watchlist/AddInstrumentPopover", () => ({
+  AddInstrumentPopover: () => null,
+}));
 vi.mock("@/lib/page-access", () => ({
   requireSession: async () => ({ role: "member" }),
 }));
@@ -112,6 +115,7 @@ vi.mock("@/lib/server-api-client", () => ({
       if (path === "/market/day") return { data: api.market, response };
       if (path === "/market/summary") return { data: api.summary, response };
       if (path === "/attention") return { data: QUIET, response };
+      if (path === "/watchlists") return { data: [], response };
       return { data: api.status, response };
     },
   }),
