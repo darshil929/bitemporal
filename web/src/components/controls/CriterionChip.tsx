@@ -40,6 +40,8 @@ type CriterionChipProps = Readonly<{
   removeHref: string;
   /** The screen's address with this criterion as edited. */
   hrefFor: (criterion: Criterion) => string;
+  /** The chip opens for editing, as one just added or chosen again does. */
+  startsEditing?: boolean;
 }>;
 
 const CHIP =
@@ -206,8 +208,9 @@ export function CriterionChip({
   isGate = false,
   removeHref,
   hrefFor,
+  startsEditing = false,
 }: CriterionChipProps) {
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditing, setIsEditing] = useState(startsEditing);
   const described = describeCriterion(criterion);
   const name = isGate ? `Liquidity gate, ${described}` : described;
   const remove = isGate ? "Remove the liquidity gate" : `Remove ${described}`;
@@ -270,6 +273,23 @@ export function CompaniesChip({
     >
       <span className="font-medium text-text">Companies</span>
       <Remove href={removeHref} label="Remove Companies" />
+    </span>
+  );
+}
+
+// A figure that holds or not on the day, screened where it holds; nothing on it to edit.
+export function FlagChip({
+  label,
+  removeHref,
+}: Readonly<{ label: string; removeHref: string }>) {
+  return (
+    <span
+      role="group"
+      aria-label={label}
+      className={cn(CHIP, "border-border-strong bg-surface-raised pr-1.5")}
+    >
+      <span className="text-text">{label}</span>
+      <Remove href={removeHref} label={`Remove ${label}`} />
     </span>
   );
 }

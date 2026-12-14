@@ -28,6 +28,14 @@ export const FIGURES = {
 } as const satisfies Record<string, Readonly<{ label: string; unit: Unit }>>;
 
 export type FigureName = keyof typeof FIGURES;
+
+// Figures that hold or not on the day, a screen passing the instruments where they hold.
+export const FLAGS = {
+  is_52w_high: "52-week high today",
+  is_52w_low: "52-week low today",
+} as const;
+
+export type FlagName = keyof typeof FLAGS;
 export type Comparison = "gt" | "gte" | "lt" | "lte";
 
 export const COMPARISONS: Readonly<
@@ -69,7 +77,7 @@ const DECIMALS: Readonly<Record<Unit, readonly [number, number]>> = {
   fraction: [2, 2],
   percent: [1, 1],
   crore: [0, 2],
-  number: [0, 2],
+  number: [0, 1],
   multiple: [2, 2],
   bps: [0, 0],
 };
@@ -85,6 +93,10 @@ const UNITS: Readonly<Record<Unit, string>> = {
 
 function isFigure(name: string): name is FigureName {
   return Object.hasOwn(FIGURES, name);
+}
+
+function isFlag(name: string): name is FlagName {
+  return Object.hasOwn(FLAGS, name);
 }
 
 export function isComparison(name: string): name is Comparison {
@@ -128,6 +140,39 @@ export function readCriterion(part: string): Criterion | null {
 
 export function writeCriterion({ figure, comparison, value }: Criterion) {
   return `${figure}:${comparison}:${value}`;
+}
+
+/** A flag the address writes as `figure:eq:true`, or nothing where it names none. */
+export function readFlag(part: string): FlagName | null {
+  const [flag, comparison, value] = part.split(":");
+  return isFlag(flag) && comparison === "eq" && value === "true" ? flag : null;
+}
+
+export function writeFlag(flag: FlagName): string {
+  return `${flag}:eq:true`;
+}
+
+/** The criterion a metric starts at when added, its threshold then typed over. */
+export function startingCriterion(figure: FigureName): Criterion {
+  switch (figure) {
+    case "rsi_14":
+      return { figure, comparison: "lt", value: 70 };
+    case "from_52w_high":
+      return { figure, comparison: "gt", value: -0.1 };
+    case "volatility_20d":
+      return { figure, comparison: "lt", value: 0.4 };
+    case "adtv_20d":
+      return { figure, comparison: "gte", value: 250_000_000 };
+    case "volume_ratio_20d":
+      return { figure, comparison: "gt", value: 1 };
+    case "delivery_pct_1d":
+    case "delivery_pct_20d":
+      return { figure, comparison: "gt", value: 50 };
+    case "venue_spread_bps":
+      return { figure, comparison: "lt", value: 50 };
+    default:
+      return { figure, comparison: "gt", value: 0 };
+  }
 }
 
 /** The threshold as a chip reads it: `₹25 Cr`, `0.00%`, `50.0%`, `70`. */

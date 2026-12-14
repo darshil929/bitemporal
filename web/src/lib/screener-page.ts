@@ -2,7 +2,9 @@ import type { components, paths } from "@/lib/api";
 import {
   type Criterion,
   type FigureName,
+  type FlagName,
   readCriterion,
+  readFlag,
 } from "@/lib/screener-criteria";
 
 export type ScreenerQuery = Record<string, string | string[] | undefined>;
@@ -26,7 +28,9 @@ const SHOWN_FIGURES: readonly FigureName[] = ["return_1d", "venue_spread_bps"];
 export type ScreenView = Readonly<{
   gate: Criterion | null;
   isCompaniesOnly: boolean;
-  criteria: readonly Criterion[];
+  /** Each criterion with its place among the address's criteria, which its chip edits. */
+  criteria: readonly Readonly<{ at: number; criterion: Criterion }>[];
+  flags: readonly Readonly<{ at: number; flag: FlagName }>[];
   sort: Readonly<{ figure: string; direction: "asc" | "desc" }>;
 }>;
 
@@ -45,7 +49,14 @@ export function screenView(query: ScreenerQuery): ScreenView {
   return {
     gate: gate === "none" ? null : (readCriterion(gate ?? "") ?? DEFAULT_GATE),
     isCompaniesOnly: firstOf(query.kind) !== "all",
-    criteria: each(query.c).flatMap((part) => readCriterion(part) ?? []),
+    criteria: each(query.c).flatMap((part, at) => {
+      const criterion = readCriterion(part);
+      return criterion ? [{ at, criterion }] : [];
+    }),
+    flags: each(query.c).flatMap((part, at) => {
+      const flag = readFlag(part);
+      return flag ? [{ at, flag }] : [];
+    }),
     sort:
       figure && (direction === "asc" || direction === "desc")
         ? { figure, direction }
@@ -81,9 +92,13 @@ export function screenHref(search: URLSearchParams): string {
   return written ? `/screener?${written}` : "/screener";
 }
 
+function screened(view: ScreenView): Criterion[] {
+  return view.criteria.map(({ criterion }) => criterion);
+}
+
 /** The figures given a column of their own, criteria in order and the gate's last. */
 export function figureColumns(view: ScreenView): FigureName[] {
-  const named = [...view.criteria, ...(view.gate ? [view.gate] : [])].map(
+  const named = [...screened(view), ...(view.gate ? [view.gate] : [])].map(
     ({ figure }) => figure,
   );
   return [...new Set(named)].filter(
@@ -93,7 +108,7 @@ export function figureColumns(view: ScreenView): FigureName[] {
 
 /** Whether a figure is one the screen filters on, which its column marks. */
 export function isScreenedOn(view: ScreenView, figure: string): boolean {
-  return [...view.criteria, ...(view.gate ? [view.gate] : [])].some(
+  return [...screened(view), ...(view.gate ? [view.gate] : [])].some(
     (item) => item.figure === figure,
   );
 }
@@ -117,5 +132,32 @@ export function sortedBy(
   const next = new URLSearchParams(search);
   next.delete("page");
   next.set("sort", `${figure}:${isHighestFirst ? "asc" : "desc"}`);
+  return next;
+}
+
+/** The screen's address with one more criterion, written as the address writes it. */
+export function withAdded(
+  search: URLSearchParams,
+  part: string,
+): URLSearchParams {
+  const next = new URLSearchParams(search);
+  next.delete("page");
+  next.append("c", part);
+  return next;
+}
+
+/** The screen's address with the liquidity gate a screen starts with. */
+export function withDefaultGate(search: URLSearchParams): URLSearchParams {
+  const next = new URLSearchParams(search);
+  next.delete("page");
+  next.delete("gate");
+  return next;
+}
+
+/** The screen's address with companies alone. */
+export function withCompaniesOnly(search: URLSearchParams): URLSearchParams {
+  const next = new URLSearchParams(search);
+  next.delete("page");
+  next.delete("kind");
   return next;
 }
