@@ -43,6 +43,8 @@ type CriterionChipProps = Readonly<{
   hrefFor: (criterion: Criterion) => string;
   /** The chip opens for editing, as one just added or chosen again does. */
   startsEditing?: boolean;
+  /** Told the address an edit opens, before it opens it. */
+  onNavigate?: (href: string) => void;
 }>;
 
 const CHIP =
@@ -77,6 +79,7 @@ function CriterionEditor({
   name,
   remove,
   removeHref,
+  onNavigate,
   onDone,
 }: EditorProps) {
   const router = useRouter();
@@ -101,9 +104,9 @@ function CriterionEditor({
     }
     onDone();
     if (value !== criterion.value || comparison !== criterion.comparison) {
-      router.push(hrefFor({ figure: criterion.figure, comparison, value }), {
-        scroll: false,
-      });
+      const href = hrefFor({ figure: criterion.figure, comparison, value });
+      onNavigate?.(href);
+      router.push(href, { scroll: false });
     }
   }
 
@@ -203,6 +206,7 @@ export function CriterionChip({
   removeHref,
   hrefFor,
   startsEditing = false,
+  onNavigate,
 }: CriterionChipProps) {
   const [isEditing, setIsEditing] = useState(startsEditing);
   const described = describeCriterion(criterion);
@@ -217,6 +221,7 @@ export function CriterionChip({
         name={name}
         remove={remove}
         removeHref={removeHref}
+        onNavigate={onNavigate}
         onDone={() => setIsEditing(false)}
       />
     );

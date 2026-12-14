@@ -36,6 +36,8 @@ import {
   withDefaultGate,
 } from "@/lib/screener-page";
 
+import { useScreenNavigation } from "./ScreenNavigation";
+
 /** A chip the picker opens: a criterion by its place in the address, or the gate. */
 export type ChipPlace = number | "gate";
 
@@ -88,6 +90,7 @@ type AddMetricProps = Readonly<{
 // Companies comes back from the top.
 export function AddMetric({ search, view, onOpen }: AddMetricProps) {
   const router = useRouter();
+  const expect = useScreenNavigation();
   const [isOpen, setIsOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const current = new URLSearchParams(search);
@@ -97,6 +100,7 @@ export function AddMetric({ search, view, onOpen }: AddMetricProps) {
   ]);
 
   function show(next: URLSearchParams) {
+    expect(screenHref(next));
     router.push(screenHref(next), { scroll: false });
   }
 

@@ -11,7 +11,6 @@ import { ScreenerTable } from "@/app/(app)/screener/ScreenerTable";
 import {
   screenSearch,
   screenView,
-  type Screen,
   type ScreenedRow,
 } from "@/lib/screener-page";
 
@@ -48,20 +47,9 @@ const ROW: ScreenedRow = {
 };
 
 function drawTable(rows: ScreenedRow[], address = ADDRESS) {
-  const found: Screen = {
-    day: "2025-12-31",
-    matched: rows.length,
-    screened: 34,
-    page: 1,
-    page_size: 50,
-    row_cap: 500,
-    rows,
-    strictest: null,
-    sources: [],
-  };
   render(
     <ScreenerTable
-      screen={found}
+      rows={rows}
       view={screenView(address)}
       search={screenSearch(address).toString()}
       footer={<span>Results stop at 500 rows</span>}

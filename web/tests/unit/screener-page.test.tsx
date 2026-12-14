@@ -8,20 +8,21 @@ const api = vi.hoisted(() => ({
   query: null as Record<string, unknown> | null,
   status: 200,
   screen: {} as Partial<Screen>,
+  error: undefined as { detail: { reason: string; part?: string } } | undefined,
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/page-access", () => ({ requireSession: async () => ({}) }));
 vi.mock("@/app/(app)/screener/ScreenerTable", () => ({
   ScreenerTable: ({
-    screen: found,
+    rows,
     footer,
   }: {
-    screen: Screen;
+    rows?: Screen["rows"];
     footer: React.ReactNode;
   }) => (
     <div data-testid="screener-table">
-      {`${found.rows.length} rows`}
+      {`${rows?.length ?? 0} rows`}
       {footer}
     </div>
   ),
@@ -34,7 +35,9 @@ vi.mock("@/lib/server-api-client", () => ({
     ) => {
       api.query = options.params.query;
       const response = new Response(null, { status: api.status });
-      if (api.status !== 200) return { data: undefined, response };
+      if (api.status !== 200) {
+        return { data: undefined, error: api.error, response };
+      }
       const found: Screen = {
         day: "2025-12-31",
         matched: 12,
@@ -58,7 +61,14 @@ vi.mock("@/lib/server-api-client", () => ({
   }),
 }));
 
-beforeEach(() => Object.assign(api, { query: null, status: 200, screen: {} }));
+beforeEach(() =>
+  Object.assign(api, {
+    query: null,
+    status: 200,
+    screen: {},
+    error: undefined,
+  }),
+);
 afterEach(cleanup);
 
 async function openScreener(search: Record<string, string | string[]> = {}) {
@@ -165,6 +175,42 @@ test("an empty screen names what excludes it, a removed gate and the row cap say
       "The view matches 1,284 instruments and results stop at 500. Add a criterion to see the rest.",
     ),
   ).toBeDefined();
+});
+
+test("a screen that ran too long, or an address the API refuses, shows no result", async () => {
+  Object.assign(api, {
+    status: 503,
+    error: { detail: { reason: "screener_query_timed_out" } },
+  });
+  await openScreener({ c: "return_3m:gt:0" });
+
+  expect(
+    screen.getByText("The screen did not finish within 10 seconds"),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
+  expect(screen.queryByText(/ instruments$/)).toBeNull();
+  expect(
+    screen.getByRole("group", { name: "Return 3M above 0.00%" }),
+  ).toBeDefined();
+  cleanup();
+
+  Object.assign(api, {
+    status: 422,
+    error: { detail: { reason: "unknown_figure", part: "rsi_99:gt:1" } },
+  });
+  await openScreener({ c: "rsi_99:gt:1" });
+
+  expect(
+    screen.getByText("The screener cannot read this address"),
+  ).toBeDefined();
+  expect(
+    screen.getByText("rsi_99:gt:1 is not a criterion it knows."),
+  ).toBeDefined();
+  expect(
+    screen
+      .getByRole("link", { name: "Open the default screen" })
+      .getAttribute("href"),
+  ).toBe("/screener");
 });
 
 test("a screen the API cannot answer is not drawn", async () => {
