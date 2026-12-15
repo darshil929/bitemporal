@@ -87,6 +87,15 @@ const FRESH: DataStatus = {
   days_never_asked: 0,
 };
 
+const QUIET = {
+  published_day: "2026-10-09",
+  alerts: [],
+  incomplete_sessions: [],
+  divergences: [],
+  superseded: [],
+  unhandled_actions: [],
+};
+
 const api = vi.hoisted(() => ({
   market: null as MarketDay | null,
   summary: null as MarketSummary | null,
@@ -102,6 +111,7 @@ vi.mock("@/lib/server-api-client", () => ({
       const response = new Response(null, { status: 200 });
       if (path === "/market/day") return { data: api.market, response };
       if (path === "/market/summary") return { data: api.summary, response };
+      if (path === "/attention") return { data: QUIET, response };
       return { data: api.status, response };
     },
   }),
