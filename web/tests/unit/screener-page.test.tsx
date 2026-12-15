@@ -2,6 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import ScreenerPage from "@/app/(app)/screener/page";
+import type { SavedView } from "@/lib/saved-views";
 import type { Screen } from "@/lib/screener-page";
 
 const api = vi.hoisted(() => ({
@@ -9,6 +10,7 @@ const api = vi.hoisted(() => ({
   status: 200,
   screen: {} as Partial<Screen>,
   error: undefined as { detail: { reason: string; part?: string } } | undefined,
+  views: [] as SavedView[],
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -30,10 +32,13 @@ vi.mock("@/app/(app)/screener/ScreenerTable", () => ({
 vi.mock("@/lib/server-api-client", () => ({
   serverApiClient: async () => ({
     GET: async (
-      _path: string,
-      options: { params: { query: Record<string, unknown> } },
+      path: string,
+      options?: { params: { query: Record<string, unknown> } },
     ) => {
-      api.query = options.params.query;
+      if (path === "/screener/views") {
+        return { data: api.views, response: new Response(null) };
+      }
+      api.query = options?.params.query ?? null;
       const response = new Response(null, { status: api.status });
       if (api.status !== 200) {
         return { data: undefined, error: api.error, response };
@@ -67,6 +72,7 @@ beforeEach(() =>
     status: 200,
     screen: {},
     error: undefined,
+    views: [],
   }),
 );
 afterEach(cleanup);
@@ -91,6 +97,9 @@ test("the default screen reads the gate and companies alone, most traded first",
   });
   expect(screen.getByRole("heading", { name: "Screener" })).toBeDefined();
   expect(screen.getByRole("button", { name: "Copy link" })).toBeDefined();
+  expect(
+    screen.getByRole("button", { name: "View Default screen" }),
+  ).toBeDefined();
   expect(screen.getByText("12 of 34 instruments")).toBeDefined();
   // The day screened, by the count and in the sources at the table's foot.
   expect(screen.getAllByText("31 Dec 2025")).toHaveLength(2);

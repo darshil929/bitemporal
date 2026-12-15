@@ -27,6 +27,7 @@ import {
 import { serverApiClient } from "@/lib/server-api-client";
 
 import { CopyLink } from "./CopyLink";
+import { SavedViews } from "./SavedViews";
 import { ScreenCriteria } from "./ScreenCriteria";
 import { ScreenerTable } from "./ScreenerTable";
 import { ScreenNavigation, ScreenResults } from "./ScreenNavigation";
@@ -71,9 +72,10 @@ export default async function ScreenerPage({
   await requireSession();
   const query = await searchParams;
   const api = await serverApiClient();
-  const found = await api.GET("/screener", {
-    params: { query: screenParameters(query) },
-  });
+  const [found, views] = await Promise.all([
+    api.GET("/screener", { params: { query: screenParameters(query) } }),
+    api.GET("/screener/views"),
+  ]);
   const failure = found.error?.detail;
   const isTimedOut = failure?.reason === "screener_query_timed_out";
   const refused = failure && "part" in failure ? failure.part : null;
@@ -111,7 +113,12 @@ export default async function ScreenerPage({
     <>
       <PageHeader
         title="Screener"
-        leading={<CopyLink />}
+        leading={
+          <>
+            <SavedViews views={views.data ?? []} search={search.toString()} />
+            <CopyLink />
+          </>
+        }
         trailing={
           screen ? (
             <>
