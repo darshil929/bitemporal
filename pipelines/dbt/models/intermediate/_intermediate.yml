@@ -158,7 +158,8 @@ models:
       every venue that traded either side of the ex-date; a fund's change of ISIN no venue reports
       is applied where every venue that traded across it moved by the same face value ratio. A day
       listed in reviewed_capital_actions applies the reviewed terms from the day of the review, and a
-      change of ISIN no venue records terms for applies the ratio of the stated face values.
+      change of ISIN no venue records terms for applies the ratio of the stated face values. No
+      factor applies before the instrument has traded on or after the ex-date.
     columns:
       - name: isin
         description: The ISIN the instrument trades under now.
@@ -199,10 +200,15 @@ models:
                   - nse_untraded
                   - fund_unit_split
                   - face_value_change
+      - name: is_reached
+        description: Whether the instrument has traded at either venue on or after the ex-date.
+        data_tests: [not_null]
       - name: applied_factor
         description: The factor the continuous series applies that day, null where none is applied.
       - name: as_of_date
-        description: The latest day on which the report and the prices deciding it were knowable.
+        description: >
+          The latest day on which the report, the prices deciding it and the first bar on or after
+          the ex-date were knowable.
         data_tests: [not_null]
 
   - name: int_face_value_changes
@@ -522,11 +528,60 @@ unit_tests:
       - input: ref('stg_successions')
         rows: []
       - input: ref('stg_price_daily')
-        rows: []
+        rows:
+          - {isin: INE296A01032, venue: BSE, trade_date: "2025-06-16", as_of_date: "2025-06-16",
+             close: 100.00}
     expect:
       rows:
         - {isin: INE296A01032, ex_date: "2025-06-16", bse_factor: "0.1000000000",
            nse_factor: "0.2000000000", basis: bse, applied_factor: "0.1000000000"}
+
+  - name: an_announced_action_applies_once_the_ex_date_trades
+    description: >
+      An action announced for a later day scales nothing while the last bar precedes it, and
+      applies from the first bar on or after it, whether that day or months on.
+    model: int_capital_action_factors
+    given:
+      - input: ref('int_face_value_changes')
+        rows: []
+      - input: ref('reviewed_capital_actions')
+        rows: []
+      - input: ref('int_instrument_lineage')
+        rows:
+          - {isin: INE323A01026, current_isin: INE323A01026}
+          - {isin: INE089E01033, current_isin: INE089E01033}
+          - {isin: INE296A01032, current_isin: INE296A01032}
+      - input: ref('stg_corporate_actions')
+        rows:
+          - {isin: INE323A01026, source_id: bse_corporate_actions, action_type: split,
+             ex_date: "2026-12-23", qualifier: ordinary, adjustment_factor: 0.2,
+             as_of_date: "2026-12-05"}
+          - {isin: INE089E01033, source_id: bse_corporate_actions, action_type: bonus,
+             ex_date: "2026-09-11", qualifier: ordinary, adjustment_factor: 0.5,
+             as_of_date: "2026-09-01"}
+          - {isin: INE296A01032, source_id: bse_corporate_actions, action_type: bonus,
+             ex_date: "2026-12-10", qualifier: ordinary, adjustment_factor: 0.5,
+             as_of_date: "2026-12-01"}
+      - input: ref('stg_successions')
+        rows: []
+      - input: ref('stg_price_daily')
+        rows:
+          - {isin: INE323A01026, venue: BSE, trade_date: "2026-12-11", as_of_date: "2026-12-11",
+             close: 100.00}
+          - {isin: INE089E01033, venue: BSE, trade_date: "2026-09-10", as_of_date: "2026-09-10",
+             close: 100.00}
+          - {isin: INE089E01033, venue: BSE, trade_date: "2026-12-04", as_of_date: "2026-12-04",
+             close: 100.00}
+          - {isin: INE296A01032, venue: BSE, trade_date: "2026-12-10", as_of_date: "2026-12-10",
+             close: 100.00}
+    expect:
+      rows:
+        - {isin: INE323A01026, ex_date: "2026-12-23", basis: bse, is_reached: false,
+           applied_factor: null, as_of_date: "2026-12-05"}
+        - {isin: INE089E01033, ex_date: "2026-09-11", basis: bse, is_reached: true,
+           applied_factor: "0.5000000000", as_of_date: "2026-12-04"}
+        - {isin: INE296A01032, ex_date: "2026-12-10", basis: bse, is_reached: true,
+           applied_factor: "0.5000000000", as_of_date: "2026-12-10"}
 
   - name: reviewed_terms_stand_in_place_of_the_venues
     description: >
@@ -566,7 +621,11 @@ unit_tests:
       - input: ref('stg_successions')
         rows: []
       - input: ref('stg_price_daily')
-        rows: []
+        rows:
+          - {isin: INE096L01025, venue: BSE, trade_date: "2016-08-11", as_of_date: "2016-08-11",
+             close: 100.00}
+          - {isin: INE586G01017, venue: BSE, trade_date: "2013-07-09", as_of_date: "2013-07-09",
+             close: 100.00}
     expect:
       rows:
         - {isin: INE096L01025, ex_date: "2016-08-11", bse_factor: "0.9615380000",
@@ -596,7 +655,9 @@ unit_tests:
       - input: ref('stg_successions')
         rows: []
       - input: ref('stg_price_daily')
-        rows: []
+        rows:
+          - {isin: INE705X01026, venue: BSE, trade_date: "2021-10-13", as_of_date: "2021-10-13",
+             close: 100.00}
     expect:
       rows:
         - {isin: INE705X01026, ex_date: "2021-10-13", bse_factor: null, venues_traded: 0,
@@ -634,7 +695,11 @@ unit_tests:
       - input: ref('stg_successions')
         rows: []
       - input: ref('stg_price_daily')
-        rows: []
+        rows:
+          - {isin: INE586G01017, venue: BSE, trade_date: "2013-07-09", as_of_date: "2013-07-09",
+             close: 100.00}
+          - {isin: INE647Z01025, venue: BSE, trade_date: "2020-10-08", as_of_date: "2020-10-08",
+             close: 100.00}
     expect:
       rows:
         - {isin: INE586G01017, ex_date: "2013-07-09", basis: bse,
@@ -668,13 +733,17 @@ unit_tests:
       - input: ref('stg_successions')
         rows: []
       - input: ref('stg_price_daily')
-        rows: []
+        rows:
+          - {isin: INE483S01038, venue: BSE, trade_date: "2026-10-19", as_of_date: "2026-10-19",
+             close: 100.00}
+          - {isin: INE0B9K01033, venue: BSE, trade_date: "2026-10-16", as_of_date: "2026-10-16",
+             close: 100.00}
     expect:
       rows:
         - {isin: INE483S01038, ex_date: "2026-10-13", basis: face_value_change,
            applied_factor: "10.0000000000", as_of_date: "2026-10-23"}
         - {isin: INE0B9K01033, ex_date: "2026-10-15", basis: bse,
-           applied_factor: "0.2000000000", as_of_date: "2026-10-10"}
+           applied_factor: "0.2000000000", as_of_date: "2026-10-16"}
 
   - name: a_change_takes_the_face_values_its_lists_state
     model: int_face_value_changes
