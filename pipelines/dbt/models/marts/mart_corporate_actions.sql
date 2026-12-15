@@ -202,7 +202,8 @@ listed as (
         ) as venues_differ,
         case
             when actions.action_type not in ('bonus', 'split', 'consolidation') then null
-            when actions.source_id = 'bse_corporate_actions' then factors.basis = 'bse'
+            when actions.source_id = 'bse_corporate_actions'
+                then factors.basis = 'bse' and factors.is_reached
             else coalesce(factors.basis = 'nse_confirmed', false)
         end as is_applied,
         false as is_reviewed,
@@ -255,7 +256,7 @@ reviewed_listed as (
             else 'NSE'
         end as reported_by,
         false as venues_differ,
-        true as is_applied,
+        factors.is_reached as is_applied,
         true as is_reviewed,
         reviewed.reason as review_reason
     from reviewed
@@ -264,6 +265,10 @@ reviewed_listed as (
             reviewed.current_isin = venue_records.current_isin
             and reviewed.ex_date = venue_records.ex_date
             and reviewed.action_type = venue_records.capital_kind
+    inner join {{ ref('int_capital_action_factors') }} as factors
+        on
+            reviewed.current_isin = factors.isin
+            and reviewed.ex_date = factors.ex_date
 ),
 
 read_from_prices as (

@@ -8,6 +8,10 @@
 -- ISIN no venue records terms for takes the ratio of the face values the venues' lists state for
 -- the ISINs either side of it.
 --
+-- A venue announces an action weeks before its ex-date. Its factor applies once the instrument
+-- has traded on or after that day: until then every bar is in the shares the action has yet to
+-- change.
+--
 -- Neither venue records a split of a fund's units, which issues the units a new ISIN. A fund's
 -- price follows the value of what it holds, so across that change of ISIN its close falls by the
 -- split's ratio, and a fund's change of ISIN no venue reports an action for is applied where every
@@ -25,6 +29,10 @@
 -- than to no action at all. A company held at a 20 percent circuit limit on its ex-date moves 0.18
 -- from its factor.
 {% set tolerance = 0.25 %}
+
+-- An instrument's first bar on or after an ex-date is looked for within this many days of it, and
+-- in the rest of its history only where they hold none.
+{% set first_bar_days = 31 %}
 
 -- A face value steps through 1, 2 and 5 and their multiples of ten, so a split divides it by one
 -- of these ratios. A ratio of 1 is a change of ISIN that split nothing. Neighbouring ratios lie at
@@ -404,22 +412,53 @@ judged as (
         null::numeric as reviewed_factor,
         ratio as face_value_factor
     from unrecorded_face_value_changes
+),
+
+families as (
+    select
+        current_isin,
+        array_agg(isin) as isins
+    from lineage
+    group by current_isin
 )
 
 select
-    current_isin as isin,
-    ex_date,
-    bse_factor,
-    nse_factor,
-    venues_traded,
-    venues_confirming,
-    basis,
-    as_of_date,
-    case basis
-        when 'reviewed' then reviewed_factor
-        when 'bse' then bse_factor
-        when 'nse_confirmed' then nse_factor
-        when 'fund_unit_split' then fund_factor
-        when 'face_value_change' then face_value_factor
+    judged.current_isin as isin,
+    judged.ex_date,
+    judged.bse_factor,
+    judged.nse_factor,
+    judged.venues_traded,
+    judged.venues_confirming,
+    judged.basis,
+    coalesce(near.as_of_date, later.as_of_date) is not null as is_reached,
+    greatest(judged.as_of_date, near.as_of_date, later.as_of_date) as as_of_date,
+    case
+        when coalesce(near.as_of_date, later.as_of_date) is null then null
+        when judged.basis = 'reviewed' then judged.reviewed_factor
+        when judged.basis = 'bse' then judged.bse_factor
+        when judged.basis = 'nse_confirmed' then judged.nse_factor
+        when judged.basis = 'fund_unit_split' then judged.fund_factor
+        when judged.basis = 'face_value_change' then judged.face_value_factor
     end as applied_factor
 from judged
+inner join families on judged.current_isin = families.current_isin
+left join lateral (
+    select prices.as_of_date
+    from {{ ref('stg_price_daily') }} as prices
+    where
+        prices.isin = any(families.isins)
+        and prices.trade_date >= judged.ex_date
+        and prices.trade_date < judged.ex_date + {{ first_bar_days }}
+    order by prices.trade_date asc, prices.as_of_date asc
+    limit 1
+) as near on true
+left join lateral (
+    select prices.as_of_date
+    from {{ ref('stg_price_daily') }} as prices
+    where
+        near.as_of_date is null
+        and prices.isin = any(families.isins)
+        and prices.trade_date >= judged.ex_date + {{ first_bar_days }}
+    order by prices.trade_date asc, prices.as_of_date asc
+    limit 1
+) as later on true

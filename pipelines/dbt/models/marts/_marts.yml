@@ -373,7 +373,8 @@ models:
         data_type: boolean
         description: >
           Whether the adjusted prices apply this split, bonus or consolidation. An action NSE alone
-          reports is applied only where the prices confirm it. Absent for a dividend, a buyback or
+          reports is applied only where the prices confirm it, and none before the instrument has
+          traded on or after the ex-date. Absent for a dividend, a buyback or
           an unhandled action.
       - name: is_reviewed
         data_type: boolean
@@ -596,7 +597,10 @@ unit_tests:
           - {isin: INE705X01026, current_isin: INE705X01026}
           - {isin: INE926K01017, current_isin: INE926K01017}
       - input: ref('int_capital_action_factors')
-        rows: []
+        rows:
+          - {isin: INE647Z01025, ex_date: "2020-10-08", basis: reviewed, is_reached: true}
+          - {isin: INE705X01026, ex_date: "2021-10-13", basis: reviewed, is_reached: true}
+          - {isin: INE926K01017, ex_date: "2022-10-06", basis: reviewed, is_reached: true}
     expect:
       rows:
         - {isin: INE647Z01025, action_type: bonus, terms: 26 for 100, source_id: null,
@@ -687,7 +691,8 @@ unit_tests:
           - {isin: INE004A01022, current_isin: INE004A01022}
       - input: ref('int_capital_action_factors')
         rows:
-          - {isin: INE002A01018, ex_date: "2024-10-28", basis: bse, applied_factor: 0.5}
+          - {isin: INE002A01018, ex_date: "2024-10-28", basis: bse, is_reached: true,
+             applied_factor: 0.5}
           - {isin: INE003A01024, ex_date: "2024-10-28", basis: nse_confirmed, applied_factor: 0.5}
           - {isin: INE004A01022, ex_date: "2024-10-28", basis: nse_contradicted}
     expect:
@@ -695,6 +700,30 @@ unit_tests:
         - {isin: INE002A01018, reported_by: BSE, is_applied: true}
         - {isin: INE003A01024, reported_by: NSE, is_applied: true}
         - {isin: INE004A01022, reported_by: NSE, is_applied: false}
+
+  - name: an_announced_action_is_listed_as_not_yet_applied
+    description: The adjusted prices apply nothing before the instrument trades from the ex-date.
+    model: mart_corporate_actions
+    given:
+      - input: ref('int_face_value_changes')
+        rows: []
+      - input: ref('reviewed_capital_actions')
+        rows: []
+      - input: ref('stg_corporate_actions')
+        rows:
+          - {isin: INE323A01026, action_type: split, ex_date: "2026-12-23", qualifier: ordinary,
+             source_id: bse_corporate_actions, as_of_date: "2026-12-05", ratio_from: 1,
+             ratio_to: 5, adjustment_factor: 0.2}
+      - input: ref('int_instrument_lineage')
+        rows:
+          - {isin: INE323A01026, current_isin: INE323A01026}
+      - input: ref('int_capital_action_factors')
+        rows:
+          - {isin: INE323A01026, ex_date: "2026-12-23", basis: bse, is_reached: false}
+    expect:
+      rows:
+        - {isin: INE323A01026, action_type: split, adjustment_factor: "0.2", terms: 1 into 5,
+           is_applied: false}
 
   - name: terms_read_as_an_announcement_states_them
     model: mart_corporate_actions
