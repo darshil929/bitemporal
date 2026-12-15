@@ -9,9 +9,10 @@ import { requireSession } from "@/lib/page-access";
 import { serverApiClient } from "@/lib/server-api-client";
 
 import { BreadthCard } from "./BreadthCard";
+import { MoversCard } from "./MoversCard";
 
-// The market on the published day: each venue's verdict on it, then breadth on the last day
-// complete at both venues.
+// The market on the published day: each venue's verdict on it, then breadth and the companies that
+// moved most on the last day complete at both venues.
 export default async function DashboardPage() {
   const [person, api] = await Promise.all([
     requireSession(),
@@ -27,6 +28,7 @@ export default async function DashboardPage() {
       `The market reads failed with ${market.response.status} and ${summary.response.status}`,
     );
   }
+  const day = summary.data.day;
   const notice = incompleteDayNotice(market.data);
   return (
     <>
@@ -56,6 +58,20 @@ export default async function DashboardPage() {
       {notice ? <Banner>{notice}</Banner> : null}
       <div className="grid grid-cols-1 items-stretch gap-section xl:grid-cols-2">
         <BreadthCard summary={summary.data} />
+      </div>
+      <div className="grid grid-cols-1 items-start gap-section xl:grid-cols-2">
+        <MoversCard
+          direction="up"
+          moved={summary.data.moved_up}
+          day={day}
+          sources={summary.data.mover_sources}
+        />
+        <MoversCard
+          direction="down"
+          moved={summary.data.moved_down}
+          day={day}
+          sources={summary.data.mover_sources}
+        />
       </div>
       <PageFooter />
     </>

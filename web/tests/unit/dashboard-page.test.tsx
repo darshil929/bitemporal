@@ -1,19 +1,56 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { BreadthCard } from "@/app/(app)/(dashboard)/BreadthCard";
+import { MoversCard } from "@/app/(app)/(dashboard)/MoversCard";
 import DashboardPage from "@/app/(app)/(dashboard)/page";
-import type { MarketDay, MarketSummary } from "@/lib/dashboard";
+import type { MarketDay, MarketSummary, MovedMost } from "@/lib/dashboard";
 import type { DataStatus } from "@/lib/data-status";
 
 const SOURCES = [
   { source_id: "bse_bhavcopy_equity", tier: 1, sebi_curation_ref: null },
   { source_id: "nse_bhavcopy_equity", tier: 1, sebi_curation_ref: null },
 ];
-const NONE: MarketSummary["moved_up"] = {
-  rows: [],
-  below_gate: [],
+const NONE: MovedMost = { rows: [], below_gate: [], more_below_gate: 0 };
+const DOWN: MovedMost = {
+  rows: [
+    {
+      isin: "INE205A01025",
+      display_name: "Vedanta",
+      symbol: "VEDL",
+      primary_venue: "NSE",
+      close: 160.35,
+      return_1d: -0.649,
+      volume_ratio_20d: 3.12,
+      delivery_pct_1d: 41.6,
+      unhandled_actions: [{ purpose: "Spin Off", ex_date: "2026-04-30" }],
+    },
+  ],
+  below_gate: [
+    { isin: "INE001X01011", display_name: "Thin Co", return_1d: -0.2 },
+  ],
   more_below_gate: 0,
+};
+const UP: MovedMost = {
+  rows: [
+    {
+      ...DOWN.rows[0],
+      isin: "INE310H01021",
+      display_name: "Sunteck Realty",
+      symbol: "SUNTECK",
+      return_1d: 0.0512,
+      unhandled_actions: [],
+    },
+  ],
+  below_gate: [
+    {
+      isin: "INE001X01011",
+      display_name: "KP Green Engineering",
+      return_1d: 0.1999,
+    },
+    { isin: "INE425B01027", display_name: "Brightcom Group", return_1d: 0.1 },
+  ],
+  more_below_gate: 213,
 };
 const SUMMARY: MarketSummary = {
   day: "2026-10-09",
@@ -26,8 +63,8 @@ const SUMMARY: MarketSummary = {
     new_52w_lows: 249,
     median_return_1d: 0.0012,
   },
-  moved_up: NONE,
-  moved_down: NONE,
+  moved_up: UP,
+  moved_down: DOWN,
   breadth_sources: SOURCES,
   mover_sources: SOURCES,
 };
@@ -84,6 +121,10 @@ test("the header states the published day and each venue's verdict on it", async
   expect(screen.getByText("BSE complete")).toBeDefined();
   expect(screen.getByText("NSE complete")).toBeDefined();
   expect(screen.queryByText(/did not pass validation/)).toBeNull();
+  expect(screen.getByRole("heading", { name: "Moved most, up" })).toBeDefined();
+  expect(
+    screen.getByRole("heading", { name: "Moved most, down" }),
+  ).toBeDefined();
 });
 
 test("an incomplete day says which day breadth and movers show instead, under a failed sync", async () => {
@@ -121,11 +162,17 @@ test("before the first publish the header has no day and the cards have no figur
     venues: [],
     last_complete_day: null,
   };
-  api.summary = { ...SUMMARY, day: null, breadth: null };
+  api.summary = {
+    ...SUMMARY,
+    day: null,
+    breadth: null,
+    moved_up: NONE,
+    moved_down: NONE,
+  };
   render(await DashboardPage());
 
   expect(screen.queryByText("As of")).toBeNull();
-  expect(screen.getByText("No figures yet.")).toBeDefined();
+  expect(screen.getAllByText("No figures yet.")).toHaveLength(3);
 });
 
 test("breadth counts the day's companies and colours the median by its sign", () => {
@@ -143,4 +190,56 @@ test("breadth counts the day's companies and colours the median by its sign", ()
     );
   }
   expect(screen.getByText("+0.12%").className).toBe("text-up");
+});
+
+test("movers name the gate and the moves below it, and flag a row an unhandled action runs through", () => {
+  render(
+    <MoversCard
+      direction="down"
+      moved={DOWN}
+      day="2026-04-30"
+      sources={SOURCES}
+    />,
+  );
+
+  expect(
+    screen.getByText(
+      "30 Apr 2026. 20-day average traded value of ₹25 Cr or more. Below the gate and otherwise ranked here: Thin Co −20.00%.",
+    ),
+  ).toBeDefined();
+  const row = screen.getByRole("row", { name: /Vedanta/ });
+  expect(row.dataset.flagged).toBe("true");
+  expect(within(row).getByText("Unhandled action in range")).toBeDefined();
+  expect(within(row).getByText("−64.90%")).toBeDefined();
+  expect(within(row).getByText("3.12")).toBeDefined();
+  expect(within(row).getByText("41.6%")).toBeDefined();
+
+  cleanup();
+  render(
+    <MoversCard direction="up" moved={UP} day="2022-02-24" sources={SOURCES} />,
+  );
+  expect(
+    screen.getByText(
+      /ranked here: KP Green Engineering \+19\.99%, Brightcom Group \+10\.00%, and 213 more\.$/,
+    ),
+  ).toBeDefined();
+  expect(
+    screen.getByRole("row", { name: /Sunteck Realty/ }).dataset.flagged,
+  ).toBeUndefined();
+});
+
+test("a side no company past the gate moved says so in the table's place", () => {
+  render(
+    <MoversCard
+      direction="up"
+      moved={NONE}
+      day="2026-03-23"
+      sources={SOURCES}
+    />,
+  );
+
+  expect(
+    screen.getByText("No company past the gate rose on 23 Mar 2026."),
+  ).toBeDefined();
+  expect(screen.queryByRole("table")).toBeNull();
 });
