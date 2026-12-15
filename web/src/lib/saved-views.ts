@@ -2,8 +2,15 @@ import type { components } from "@/lib/api";
 
 export type SavedView = components["schemas"]["SavedViewResponse"];
 
+export const VIEW_NAME_LENGTH = 80;
+export const VIEW_NAME_NEEDED = "Enter a name";
+export const VIEW_NOT_SAVED = "The view could not be saved. Try again.";
 export const NO_VIEWS =
   "No views saved yet. Save the current screen to come back to it.";
+
+export function viewNameTaken(name: string): string {
+  return `A view named “${name}” exists already`;
+}
 
 /** The screen an address names, as a view keeps it: its parts in order, the page aside. */
 export function viewQuery(search: string): string {
