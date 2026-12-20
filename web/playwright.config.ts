@@ -24,6 +24,12 @@ export default defineConfig({
       testMatch: "first-admin.spec.ts",
       use: { ...devices["Desktop Chrome"] },
     },
+    {
+      name: "signed-in",
+      testIgnore: "first-admin.spec.ts",
+      dependencies: ["first-admin"],
+      use: { ...devices["Desktop Chrome"], storageState: SIGNED_IN },
+    },
   ],
   webServer: [
     {
