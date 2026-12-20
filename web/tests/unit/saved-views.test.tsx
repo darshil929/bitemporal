@@ -10,15 +10,16 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { SavedViews } from "@/app/(app)/screener/SavedViews";
 import { type SavedView, viewLabel, viewQuery } from "@/lib/saved-views";
 
-const { push, refresh, post, patch } = vi.hoisted(() => ({
+const { push, refresh, post, patch, remove } = vi.hoisted(() => ({
   push: vi.fn(),
   refresh: vi.fn(),
   post: vi.fn(),
   patch: vi.fn(),
+  remove: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 vi.mock("@/lib/api-client", () => ({
-  apiClient: { POST: post, PATCH: patch },
+  apiClient: { POST: post, PATCH: patch, DELETE: remove },
 }));
 
 beforeAll(() =>
@@ -35,6 +36,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   post.mockResolvedValue({ data: { id: 3 } });
   patch.mockResolvedValue({ data: { id: 1 } });
+  remove.mockResolvedValue({ response: new Response(null, { status: 204 }) });
 });
 afterEach(cleanup);
 
@@ -148,4 +150,54 @@ test("a view's screen changed since it was opened is saved over it under its own
     }),
   );
   expect(post).not.toHaveBeenCalled();
+});
+
+test("each view is renamed in place or removed at once from Manage views", async () => {
+  render(<SavedViews views={VIEWS} search="" />);
+  fireEvent.keyDown(
+    screen.getByRole("button", { name: "View Default screen" }),
+    {
+      key: "Enter",
+    },
+  );
+  fireEvent.click(screen.getByRole("menuitem", { name: "Manage views" }));
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Rename Near 52-week high" }),
+  );
+  const field = screen.getByLabelText("New name for Near 52-week high");
+  patch.mockResolvedValueOnce({
+    error: { detail: { reason: "view_name_taken" } },
+  });
+  fireEvent.change(field, { target: { value: "Rising with delivery" } });
+  fireEvent.submit(field.closest("form") as HTMLFormElement);
+  expect(
+    await screen.findByText(
+      "A view named “Rising with delivery” exists already",
+    ),
+  ).toBeDefined();
+  fireEvent.change(field, { target: { value: "Close to the high" } });
+  fireEvent.submit(field.closest("form") as HTMLFormElement);
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(patch).toHaveBeenLastCalledWith("/screener/views/{view_id}", {
+    params: { path: { view_id: 2 } },
+    body: { name: "Close to the high" },
+  });
+
+  remove.mockResolvedValueOnce({
+    response: new Response(null, { status: 500 }),
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove Rising with delivery" }),
+  );
+  expect(
+    await screen.findByText("The view could not be removed. Try again."),
+  ).toBeDefined();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove Rising with delivery" }),
+  );
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+  expect(remove).toHaveBeenLastCalledWith("/screener/views/{view_id}", {
+    params: { path: { view_id: 1 } },
+  });
 });
