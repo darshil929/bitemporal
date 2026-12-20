@@ -29,7 +29,7 @@ import { VenueChip } from "./VenueChip";
 
 import { cn } from "cn";
 
-function InstrumentSummary({ row }: Readonly<{ row: WatchlistRow }>) {
+export function InstrumentSummary({ row }: Readonly<{ row: WatchlistRow }>) {
   return (
     <div className="flex min-w-0 items-center gap-2">
       <InstrumentCell
@@ -54,7 +54,7 @@ function InstrumentSummary({ row }: Readonly<{ row: WatchlistRow }>) {
   );
 }
 
-function CloseCell({ row }: Readonly<{ row: WatchlistRow }>) {
+export function CloseCell({ row }: Readonly<{ row: WatchlistRow }>) {
   if (row.close !== null && row.is_stale && row.trade_date) {
     return <StaleValue value={row.close} isoDate={row.trade_date} />;
   }
@@ -64,7 +64,7 @@ function CloseCell({ row }: Readonly<{ row: WatchlistRow }>) {
 }
 
 // A figure measured from a session the header does not name, that session in its tooltip.
-function Measured({
+export function Measured({
   note,
   isUnderlined = false,
   children,
@@ -91,27 +91,25 @@ function Measured({
   );
 }
 
-function changeNote(row: WatchlistRow): string | null {
+export function changeNote(row: WatchlistRow): string | null {
   return row.change_since && row.trade_date
     ? changeSinceNote(row.change_since, row.trade_date)
     : null;
 }
 
-function ChangeCell({ row }: Readonly<{ row: WatchlistRow }>) {
-  const change = (
-    <DeltaCell
-      value={row.change_1d}
-      kind="change"
-      nullReason="No previous session to measure a change against"
-    />
-  );
+// A figure with the session it is measured from under it, where that is not the venue's previous
+// session.
+export function SinceBelow({
+  row,
+  children,
+}: Readonly<{ row: WatchlistRow; children: ReactElement }>) {
   if (!row.change_since) {
-    return change;
+    return children;
   }
   return (
     <Measured note={changeNote(row)}>
       <span className="inline-flex flex-col items-end gap-px leading-[1.2]">
-        {change}
+        {children}
         <span className="text-caption whitespace-nowrap text-text-muted">
           since {formatShortDate(row.change_since)}
         </span>
@@ -120,7 +118,19 @@ function ChangeCell({ row }: Readonly<{ row: WatchlistRow }>) {
   );
 }
 
-function StatusCell({ row }: Readonly<{ row: WatchlistRow }>) {
+function ChangeCell({ row }: Readonly<{ row: WatchlistRow }>) {
+  return (
+    <SinceBelow row={row}>
+      <DeltaCell
+        value={row.change_1d}
+        kind="change"
+        nullReason="No previous session to measure a change against"
+      />
+    </SinceBelow>
+  );
+}
+
+export function StatusCell({ row }: Readonly<{ row: WatchlistRow }>) {
   if (!row.alert) {
     return null;
   }

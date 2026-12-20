@@ -19,6 +19,7 @@ import {
 } from "@/lib/saved-views";
 import { screenHref } from "@/lib/screener-page";
 
+import { ManageViewsDialog } from "./ManageViewsDialog";
 import { SaveViewDialog } from "./SaveViewDialog";
 
 // The person's saved views, each opening its screen, and saving the screen shown under a name.
@@ -30,12 +31,12 @@ export function SavedViews({
   const router = useRouter();
   const shown = shownView(views, search);
   const [originId, setOriginId] = useState(shown?.id ?? null);
-  const [isSaving, setSaving] = useState(false);
+  const [dialog, setDialog] = useState<"save" | "manage" | null>(null);
   if (shown && shown.id !== originId) {
     setOriginId(shown.id);
   }
   const origin = views.find((view) => view.id === originId) ?? null;
-  const openSave = () => setSaving(true);
+  const openSave = () => setDialog("save");
 
   return (
     <>
@@ -70,15 +71,23 @@ export function SavedViews({
         <DropdownMenuItem onSelect={openSave}>
           Save current view as
         </DropdownMenuItem>
+        {views.length > 0 ? (
+          <DropdownMenuItem onSelect={() => setDialog("manage")}>
+            Manage views
+          </DropdownMenuItem>
+        ) : null}
       </Select>
       <Button type="button" onClick={openSave}>
         Save view
       </Button>
-      {isSaving ? (
+      {dialog === "manage" ? (
+        <ManageViewsDialog views={views} onClose={() => setDialog(null)} />
+      ) : null}
+      {dialog === "save" ? (
         <SaveViewDialog
           search={search}
           origin={origin && origin.id !== shown?.id ? origin : null}
-          onClose={() => setSaving(false)}
+          onClose={() => setDialog(null)}
         />
       ) : null}
     </>

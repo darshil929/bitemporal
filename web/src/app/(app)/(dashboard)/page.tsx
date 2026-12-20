@@ -7,27 +7,40 @@ import { AsOfStamp } from "@/components/values/AsOfStamp";
 import { incompleteDayNotice } from "@/lib/dashboard";
 import { requireSession } from "@/lib/page-access";
 import { serverApiClient } from "@/lib/server-api-client";
+import { resolveWatchlist } from "@/lib/watchlist";
 
 import { AttentionCard } from "./AttentionCard";
 import { BreadthCard } from "./BreadthCard";
 import { MoversCard } from "./MoversCard";
+import { WatchlistCard } from "./WatchlistCard";
 
 // The market on the published day: each venue's verdict on it, what needs the person's attention,
-// then breadth and the companies that moved most on the last day complete at both venues.
+// then breadth and the companies that moved most on the last day complete at both venues, and the
+// default watchlist.
 export default async function DashboardPage() {
   const [person, api] = await Promise.all([
     requireSession(),
     serverApiClient(),
   ]);
-  const [market, summary, attention, status] = await Promise.all([
+  const [market, summary, attention, lists, status] = await Promise.all([
     api.GET("/market/day"),
     api.GET("/market/summary"),
     api.GET("/attention"),
+    api.GET("/watchlists"),
     api.GET("/data/status"),
   ]);
-  if (!market.data || !summary.data || !attention.data) {
+  if (!market.data || !summary.data || !attention.data || !lists.data) {
+    throw new Error("The dashboard reads failed");
+  }
+  const list = resolveWatchlist(lists.data, {});
+  const rows = list
+    ? await api.GET("/watchlists/{watchlist_id}/rows", {
+        params: { path: { watchlist_id: list.id } },
+      })
+    : null;
+  if (rows && !rows.data) {
     throw new Error(
-      `The dashboard reads failed with ${market.response.status}, ${summary.response.status} and ${attention.response.status}`,
+      `The watchlist rows read failed with ${rows.response.status}`,
     );
   }
   const day = summary.data.day;
@@ -79,6 +92,7 @@ export default async function DashboardPage() {
           sources={summary.data.mover_sources}
         />
       </div>
+      <WatchlistCard list={list} rows={rows?.data ?? null} />
       <PageFooter />
     </>
   );
