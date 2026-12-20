@@ -18,7 +18,11 @@ export default async function UsersPage() {
           title="Only an admin manages people"
           text={`This page lists every account and changes them. ${person.display_name} is a member.`}
           action={
-            <Link href="/" className="text-cell text-accent hover:underline">
+            <Link
+              href="/"
+              prefetch={false}
+              className="text-cell text-accent hover:underline"
+            >
               Back to the dashboard
             </Link>
           }

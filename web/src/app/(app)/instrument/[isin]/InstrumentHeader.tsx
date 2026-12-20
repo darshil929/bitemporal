@@ -91,6 +91,7 @@ export function InstrumentHeader({
               Successor{" "}
               <Link
                 href={`/instrument/${instrument.superseded_by}`}
+                prefetch={false}
                 className="font-mono text-accent hover:underline"
               >
                 {instrument.superseded_by}

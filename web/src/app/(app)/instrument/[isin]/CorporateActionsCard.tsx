@@ -133,6 +133,7 @@ export function CorporateActionsCard({
                 ...view,
                 showAllActions: !view.showAllActions,
               })}
+              prefetch={false}
               scroll={false}
               className="self-start text-cell text-accent hover:underline"
             >

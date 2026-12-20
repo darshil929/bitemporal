@@ -82,6 +82,7 @@ export function SegmentedControl({ label, segments }: SegmentedControlProps) {
           <Link
             key={segment.label}
             href={segment.href}
+            prefetch={false}
             scroll={false}
             aria-current={segment.isSelected ? "true" : undefined}
             className={cn(

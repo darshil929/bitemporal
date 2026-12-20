@@ -213,6 +213,7 @@ export function HistoryProgress({
                 <div>
                   <Link
                     href="/"
+                    prefetch={false}
                     className="inline-flex h-control items-center rounded-sm border border-text bg-text px-3 text-cell font-medium text-surface"
                   >
                     Open Bitemporal

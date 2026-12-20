@@ -123,7 +123,11 @@ export function WatchlistCard({ list, rows }: WatchlistCardProps) {
       title="Watchlist"
       caption={caption(name, rows)}
       aside={
-        <Link href={watchlistHref(list)} className="text-cell text-accent">
+        <Link
+          href={watchlistHref(list)}
+          prefetch={false}
+          className="text-cell text-accent"
+        >
           Open watchlist
         </Link>
       }
