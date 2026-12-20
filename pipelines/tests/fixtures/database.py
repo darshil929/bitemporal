@@ -51,7 +51,7 @@ class PointedDatabase(Database):
     """The database resource, pointed at the schema a test built rather than the configured one."""
 
     dsn: str = ""
-    schema: str = MIGRATION_SCHEMA
+    schema: str = MIGRATION_SCHEMA  # type: ignore[assignment]
 
     def connect(self) -> psycopg.Connection:  # type: ignore[override]
         return psycopg.connect(self.dsn, options=f"-csearch_path={self.schema},public")
@@ -69,6 +69,24 @@ def dbt_environment(dsn: str) -> dict[str, str]:
     }
 
 
+def build_seed_dataset(dsn: str) -> None:
+    """Leave the loaded seed dataset as a flow does: sources registered, models built and daily
+    features published."""
+    source_registry(build_asset_context(), PointedDatabase(dsn=dsn, schema=SEED_SCHEMA))
+    for arguments in (["seed"], ["run"]):
+        subprocess.run(
+            ["dbt", *arguments, "--profiles-dir", ".", "--target", SEED_SCHEMA],
+            cwd=PIPELINES_ROOT / "dbt",
+            env={**os.environ, **dbt_environment(dsn)},
+            capture_output=True,
+            check=True,
+        )
+    materialize(
+        [daily_features, daily_feature_publication],
+        resources={"database": PointedDatabase(dsn=dsn, schema=SEED_SCHEMA)},
+    )
+
+
 @pytest.fixture(scope="session")
 def postgres_dsn() -> Iterator[str]:
     with PostgresContainer(POSTGRES_IMAGE, driver=None) as container:
@@ -83,25 +101,12 @@ def seeded_postgres(postgres_dsn: str) -> str:
 
 @pytest.fixture(scope="session")
 def seeded_models(seeded_postgres: str) -> Iterator[psycopg.Connection]:
-    """The seed dataset as a flow leaves it, for reading: sources registered, models built and
-    daily features published.
+    """The seed dataset as a flow leaves it, for reading.
 
     Publishing the features waits for every open transaction that read them; the connection
     returned holds one transaction for the whole session, so it opens afterwards.
     """
-    source_registry(build_asset_context(), PointedDatabase(dsn=seeded_postgres, schema=SEED_SCHEMA))
-    for arguments in (["seed"], ["run"]):
-        subprocess.run(
-            ["dbt", *arguments, "--profiles-dir", ".", "--target", SEED_SCHEMA],
-            cwd=PIPELINES_ROOT / "dbt",
-            env={**os.environ, **dbt_environment(seeded_postgres)},
-            capture_output=True,
-            check=True,
-        )
-    materialize(
-        [daily_features, daily_feature_publication],
-        resources={"database": PointedDatabase(dsn=seeded_postgres, schema=SEED_SCHEMA)},
-    )
+    build_seed_dataset(seeded_postgres)
     with psycopg.connect(seeded_postgres, options=f"-csearch_path={SEED_SCHEMA},public") as opened:
         yield opened
 
