@@ -5,6 +5,8 @@ export type SavedView = components["schemas"]["SavedViewResponse"];
 export const VIEW_NAME_LENGTH = 80;
 export const VIEW_NAME_NEEDED = "Enter a name";
 export const VIEW_NOT_SAVED = "The view could not be saved. Try again.";
+export const VIEW_NOT_RENAMED = "The view could not be renamed. Try again.";
+export const VIEW_NOT_REMOVED = "The view could not be removed. Try again.";
 export const NO_VIEWS =
   "No views saved yet. Save the current screen to come back to it.";
 
