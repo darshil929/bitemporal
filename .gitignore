@@ -30,6 +30,7 @@ vcpkg_installed/
 node_modules/
 .next/
 out/
+test-results/
 *.tsbuildinfo
 
 /data/

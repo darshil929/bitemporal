@@ -315,9 +315,36 @@ jobs:
       - run: npm --prefix web ci
       - run: make test-web
 
+  browser-test:
+    needs: detect-changes
+    if: >-
+      needs.detect-changes.outputs.web == 'true' || needs.detect-changes.outputs.python == 'true'
+      || needs.detect-changes.outputs.dbt == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync
+      - run: npm --prefix web ci
+      # The libraries Chromium links against, which the image does not all carry.
+      - run: npm --prefix web exec -- playwright install --with-deps --only-shell chromium
+      - run: make test-browser
+
   ci-ok:
     if: always()
-    needs: [detect-changes, lint, engine-test, engine-bench, python-test, dbt-check, web-test]
+    needs:
+      [detect-changes, lint, engine-test, engine-bench, python-test, dbt-check, web-test, browser-test]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:

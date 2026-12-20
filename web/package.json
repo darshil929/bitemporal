@@ -12,6 +12,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:browser": "playwright test",
     "lint": "eslint",
     "api-client": "openapi-typescript ../api/openapi.json -o src/lib/api.ts",
     "api-client:check": "openapi-typescript ../api/openapi.json -o src/lib/api.ts --check"
@@ -31,6 +32,7 @@
     "react-dom": "^19.2.8"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.3.3",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^26.1.2",
