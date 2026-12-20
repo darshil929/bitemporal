@@ -24,10 +24,13 @@ export function ShellNavigation() {
     <nav aria-label="Pages" className="flex items-center gap-6">
       {PAGES.map(({ href, label }) => {
         const open = isOpen(href, pathname);
+        // Prefetching a dynamic route under a loading boundary can commit an empty page when
+        // clicked in flight (https://github.com/vercel/next.js/issues/101831).
         return (
           <Link
             key={href}
             href={href}
+            prefetch={false}
             aria-current={open ? "page" : undefined}
             className={cn(
               "flex h-14 items-center border-b-2 pt-0.5 text-body",

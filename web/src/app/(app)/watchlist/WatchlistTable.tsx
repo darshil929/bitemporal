@@ -43,6 +43,7 @@ export function InstrumentSummary({ row }: Readonly<{ row: WatchlistRow }>) {
           <NoteChip>Superseded</NoteChip>
           <Link
             href={`/instrument/${row.superseded_by}`}
+            prefetch={false}
             aria-label={`Open successor ${row.superseded_by}`}
             className="shrink-0 text-caption whitespace-nowrap text-accent hover:underline"
           >

@@ -8,7 +8,9 @@ type InstrumentCellProps = Readonly<{
   showIsin?: boolean;
 }>;
 
-// The name opens the instrument's page; a long one is cut short rather than wrapped.
+// The name opens the instrument's page; a long one is cut short rather than wrapped. Prefetching a
+// dynamic route under a loading boundary can commit an empty page when clicked in flight
+// (https://github.com/vercel/next.js/issues/101831).
 export function InstrumentCell({
   displayName,
   symbol,
@@ -19,6 +21,7 @@ export function InstrumentCell({
     <div className="flex min-w-0 flex-col gap-px">
       <Link
         href={`/instrument/${isin}`}
+        prefetch={false}
         className="truncate text-cell font-medium text-text"
       >
         {displayName}

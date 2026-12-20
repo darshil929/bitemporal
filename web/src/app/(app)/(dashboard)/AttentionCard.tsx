@@ -179,7 +179,11 @@ export function AttentionCard({ attention, isAdmin }: AttentionCardProps) {
               </p>
               <div className="w-9 shrink-0 text-right">
                 {item.href ? (
-                  <Link href={item.href} className="text-cell text-accent">
+                  <Link
+                    href={item.href}
+                    prefetch={false}
+                    className="text-cell text-accent"
+                  >
                     Open
                   </Link>
                 ) : null}
