@@ -24,7 +24,7 @@ ENGINE_PYTHON := uv run --isolated --no-project --managed-python --python 3.12 \
 	--with ./engine --with "numpy>=2,<3" --with "pytest>=8.3"
 
 .DEFAULT_GOAL := ci
-.PHONY: setup lint test-engine bench-engine test-python test-contracts test-dbt test-web openapi ci up down migrate seed backfill bootstrap sync pgadmin
+.PHONY: setup lint test-engine bench-engine test-python test-contracts test-dbt test-web test-browser openapi ci up down migrate seed backfill bootstrap sync pgadmin
 
 setup:
 ifeq ($(UNAME_S),Darwin)
@@ -94,12 +94,20 @@ test-web:
 	npm --prefix web run typecheck
 	npm --prefix web run test
 
+# Drives the production build in Chromium over the API and the committed seed dataset, in a database
+# of its own. A browser already installed is not downloaded again.
+test-browser: export API_URL := http://127.0.0.1:8010
+test-browser:
+	npm --prefix web exec -- playwright install --only-shell chromium
+	npm --prefix web run build
+	npm --prefix web run test:browser
+
 # Writes the API's OpenAPI document, the reviewed contract, and the web client generated from it.
 openapi:
 	uv run python -m api.contract > api/openapi.json
 	npm --prefix web run api-client
 
-ci: lint test-engine test-python test-dbt test-web
+ci: lint test-engine test-python test-dbt test-web test-browser
 
 up:
 	docker compose up -d --build --wait
