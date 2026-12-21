@@ -81,6 +81,7 @@ def database(migrated: Config, postgres_dsn: str) -> Iterator[PointedDatabase]:
             "corporate_action",
             "ingestion_log",
             "instrument_succession",
+            "listing",
             "instrument_master",
         ):
             open_.execute(f"delete from {table}")
@@ -211,3 +212,44 @@ def test_an_action_held_unhandled_on_a_day_the_answer_lacks_is_refused(
     )
 
     assert result.metadata["failed"] == 1
+
+
+def list_at_nse(dsn: str, isin: str, first: date, last: date | None) -> None:
+    with psycopg.connect(dsn, options=f"-csearch_path={MIGRATION_SCHEMA},public") as open_:
+        open_.execute(
+            "insert into listing"
+            " (isin, exchange, local_symbol, listing_date, delisting_date, closure_reason)"
+            " values (%s, 'NSE', 'SHRIRAMFIN', %s, %s, %s)",
+            (isin, first, last, "delisted" if last else None),
+        )
+        open_.commit()
+
+
+def test_a_year_read_again_once_older_history_is_held_places_its_actions_alike(
+    database: PointedDatabase, postgres_dsn: str
+) -> None:
+    """The retired ISIN an action names becomes known only once the older years are stored."""
+    with psycopg.connect(postgres_dsn, options=f"-csearch_path={MIGRATION_SCHEMA},public") as open_:
+        open_.execute("delete from instrument_succession")
+        open_.execute("delete from instrument_master where isin = %s", (SHRIRAM_OLD,))
+        open_.commit()
+    list_at_nse(postgres_dsn, SHRIRAM_NEW, date(2025, 1, 10), None)
+    trade(postgres_dsn, SHRIRAM_NEW, "NSE", date(2026, 9, 25))
+    ingest_nse_actions(
+        build_asset_context(), database, RecordedActions(), [YEAR_2025], COLLECTED_ON
+    )
+
+    with psycopg.connect(postgres_dsn, options=f"-csearch_path={MIGRATION_SCHEMA},public") as open_:
+        open_.execute(
+            "insert into instrument_master (isin, name, country, instrument_type)"
+            " values (%s, %s, 'IN', 'equity')",
+            (SHRIRAM_OLD, SHRIRAM_OLD),
+        )
+        open_.commit()
+    list_at_nse(postgres_dsn, SHRIRAM_OLD, date(2011, 6, 22), date(2024, 10, 17))
+    again = ingest_nse_actions(
+        build_asset_context(), database, RecordedActions(), [YEAR_2025], COLLECTED_ON
+    )
+
+    split = rows(postgres_dsn, "select isin from corporate_action where action_type = 'split'")
+    assert (again.metadata["failed"], split) == (0, [(SHRIRAM_NEW,)])
