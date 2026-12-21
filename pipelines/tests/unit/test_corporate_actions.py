@@ -249,6 +249,25 @@ def test_an_ex_date_outside_every_stretch_belongs_to_the_next_to_open() -> None:
     assert SUMEET.resolve(SUMEET_CODE, date(2025, 1, 15)) == SUMEET_AFTER
 
 
+@pytest.mark.parametrize(
+    ("unread_from", "ex_date", "waits"),
+    [
+        (date(2016, 12, 12), date(2018, 8, 2), True),
+        (date(2016, 12, 12), date(2025, 10, 3), False),
+        (date(2025, 11, 1), date(2018, 8, 2), False),
+        (None, date(2018, 8, 2), False),
+    ],
+)
+def test_an_action_waits_while_days_before_its_code_s_first_listing_are_unread(
+    unread_from: date | None, ex_date: date, waits: bool
+) -> None:
+    listed = {SUMEET_CODE: ((date(2025, 9, 1), None, SUMEET_AFTER),)}
+
+    resolver = ScripResolver(listed, unread_from=unread_from)
+
+    assert resolver.awaits_history(SUMEET_CODE, ex_date) is waits
+
+
 def test_an_ex_date_after_the_last_stretch_closed_belongs_to_it() -> None:
     closed = ScripResolver(
         {SUMEET_CODE: ((date(2016, 12, 12), date(2024, 10, 17), SUMEET_BEFORE),)}
