@@ -260,6 +260,28 @@ def test_an_isin_the_history_holds_is_followed_before_the_ticker() -> None:
     assert resolver.resolve(SHRIRAM_OLD, "SHRIRAMFIN", date(2025, 1, 10)) == SHRIRAM_NEW
 
 
+SUMEET_BEFORE, SUMEET_NOW = "INE235C01010", "INE235C01036"
+SUMEET_LISTED = {
+    "SUMEETINDS": (
+        (date(2011, 6, 22), date(2024, 10, 17), SUMEET_BEFORE),
+        (date(2025, 10, 3), None, SUMEET_NOW),
+    )
+}
+
+
+@pytest.mark.parametrize(
+    ("ex_date", "placed"),
+    [(date(2018, 8, 2), SUMEET_BEFORE), (date(2025, 10, 3), SUMEET_NOW)],
+)
+def test_an_action_naming_a_retired_isin_is_placed_by_the_ticker_listed_that_day(
+    ex_date: date, placed: str
+) -> None:
+    """NSE names the ISIN of before a suspension on actions of the ISIN that trades after it."""
+    resolver = IsinResolver({isin: isin for isin in (SUMEET_BEFORE, SUMEET_NOW)}, SUMEET_LISTED)
+
+    assert resolver.resolve(SUMEET_BEFORE, "SUMEETINDS", ex_date) == placed
+
+
 ENSER_BEFORE, ENSER_AFTER = "INE0R9I01013", "INE0R9I01021"
 
 

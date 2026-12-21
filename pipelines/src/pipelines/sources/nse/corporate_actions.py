@@ -42,6 +42,9 @@ REQUIRED_FIELDS = frozenset({"symbol", "series", "isin", "exDate", "subject"})
 # its ex-date.
 OPENING_WINDOW = timedelta(days=7)
 
+# The part of an ISIN naming its issuer, the same on every ISIN one company's shares carry.
+ISSUER = slice(0, 7)
+
 # The endpoint answers only a session that has loaded the filings page, and only with it as referrer.
 FILINGS_PAGE = "https://www.nseindia.com/companies-listing/corporate-filings-actions"
 REQUIRED_HEADERS = {"Accept": "application/json, text/plain, */*", "Referer": FILINGS_PAGE}
@@ -182,17 +185,23 @@ class IsinResolver:
 
     The row's own ISIN is followed onto the one it has become where it is one the history holds.
     NSE sometimes names an ISIN from before the history begins, or another security's, and then the
-    row is placed by the ticker NSE listed on its ex-date. On a split's ex-date that is the listing
-    the new ISIN opened, and an ex-date falling while trading was halted belongs to the listing that
-    opens within a week after it.
+    row is placed by the ticker NSE listed on its ex-date. It also goes on naming an ISIN a company
+    traded under before a suspension, and the ticker again places the row where it was listed under
+    another ISIN of that company. On a split's ex-date that is the listing the new ISIN opened, and
+    an ex-date falling while trading was halted belongs to the listing that opens within a week
+    after it.
     """
 
     isin_now: dict[str, str]
     listed: dict[str, tuple[tuple[date, date | None, str], ...]] = field(default_factory=dict)
 
     def resolve(self, isin: str, symbol: str, on: date) -> str | None:
-        if isin in self.isin_now:
-            return self.isin_now[isin]
+        named, listed = self.isin_now.get(isin), self._listed_on(symbol, on)
+        if named is None or (listed is not None and listed[ISSUER] == named[ISSUER]):
+            return listed
+        return named
+
+    def _listed_on(self, symbol: str, on: date) -> str | None:
         stretches = self.listed.get(symbol, ())
         for first, last, held in stretches:
             if first <= on and (last is None or on <= last):
