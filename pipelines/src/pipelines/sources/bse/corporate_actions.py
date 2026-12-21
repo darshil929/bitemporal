@@ -105,15 +105,26 @@ class ScripResolver:
     so a row is placed under the ISIN the code was listed under on its ex-date, followed onto the
     one that ISIN has since become. An ex-date outside every stretch belongs to the first stretch
     opening after it, or to the last where none does.
+
+    `unread_from` is the first day of BSE's prices never asked for. A code listed after it may have
+    carried another ISIN before, so an earlier action waits until those days are read.
     """
 
     listed: dict[str, tuple[Stretch, ...]]
     isin_now: dict[str, str] = field(default_factory=dict)
+    unread_from: date | None = None
 
     @classmethod
     def throughout(cls, isin_for_scrip: dict[str, str]) -> "ScripResolver":
         """Each code listed under one ISIN on every day."""
         return cls({code: ((date.min, None, isin),) for code, isin in isin_for_scrip.items()})
+
+    def awaits_history(self, scrip_code: str, on: date) -> bool:
+        stretches = self.listed.get(scrip_code)
+        if not stretches or self.unread_from is None:
+            return False
+        first_listed = stretches[0][0]
+        return on < first_listed and self.unread_from < first_listed
 
     def resolve(self, scrip_code: str, on: date) -> str | None:
         stretches = self.listed.get(scrip_code)
@@ -140,18 +151,22 @@ def normalize(
     An action whose terms the text does not carry is recorded as `unhandled` with that text. A
     price move it caused is then marked rather than reading as a fall nothing explains.
 
-    The endpoint repeats some rows verbatim, so an action already seen is recorded once.
+    The endpoint repeats some rows verbatim, so an action already seen is recorded once. An action
+    the resolver holds back until older history is read is left out and counted.
     """
     actions: list[CorporateActionRecord] = []
     seen: set[tuple[str, str, str, str]] = set()
     unhandled: list[str] = []
-    empty = 0
+    empty = waiting = 0
 
     outside: set[str] = set()
 
     for record in records:
         scrip_code = str(record["scrip_code"])
         ex_date = datetime.strptime(record["exdate"], "%Y%m%d").date()  # noqa: DTZ007
+        if resolver.awaits_history(scrip_code, ex_date):
+            waiting += 1
+            continue
         isin = resolver.resolve(scrip_code, ex_date)
         if isin is None:
             outside.add(scrip_code)
@@ -190,6 +205,16 @@ def normalize(
         logger.info(
             "corporate actions for scrip codes outside the tracked universe",
             extra={"source_id": SOURCE_ID, "scrip_codes": len(outside), "kept": len(actions)},
+        )
+
+    if waiting:
+        logger.info(
+            "corporate actions left until the history before their listing is read",
+            extra={
+                "source_id": SOURCE_ID,
+                "count": waiting,
+                "unread_from": f"{resolver.unread_from}",
+            },
         )
 
     if empty:

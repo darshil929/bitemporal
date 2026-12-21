@@ -423,3 +423,65 @@ def test_an_action_stored_under_the_code_s_later_isin_is_still_recognised(
     )
     assert metadata["failed"] == 0
     assert placed == [(SHRIRAM_OLD,), (SHRIRAM_NEW,)]
+
+
+def list_shriram(dsn: str, isin: str, first: date, last: date | None) -> None:
+    with psycopg.connect(dsn, options=f"-csearch_path={MIGRATION_SCHEMA},public") as open_:
+        open_.execute(
+            "insert into listing (isin, exchange, local_symbol, scrip_code, listing_date,"
+            " delisting_date, closure_reason) values (%s, 'BSE', 'SHRIRAMFIN', %s, %s, %s, %s)",
+            (isin, SHRIRAM_CODE, first, last, "delisted" if last else None),
+        )
+        open_.commit()
+
+
+def ask_for_every_day(dsn: str) -> None:
+    """Records an answer for each day of BSE's price files up to the collection."""
+    with psycopg.connect(dsn, options=f"-csearch_path={MIGRATION_SCHEMA},public") as open_:
+        open_.execute(
+            "insert into ingestion_log"
+            " (source_id, partition_key, schema_version, outcome, row_count)"
+            " select 'bse_bhavcopy_equity', to_char(day, 'YYYY-MM-DD'), 'udiff', 'succeeded', 1"
+            " from generate_series(date '2016-12-12', %s::date, interval '1 day') as day",
+            (COLLECTED_ON,),
+        )
+        open_.commit()
+
+
+def test_an_action_from_before_a_code_s_first_listing_waits_for_the_older_history(
+    database: PointedDatabase, postgres_dsn: str
+) -> None:
+    """A code's earlier ISIN is unknown until the days before its first listing are asked for."""
+    unlink_shriram(postgres_dsn)
+    with psycopg.connect(postgres_dsn, options=f"-csearch_path={MIGRATION_SCHEMA},public") as open_:
+        open_.execute("delete from listing where isin = %s", (SHRIRAM_OLD,))
+        open_.commit()
+    placed = "select isin from corporate_action where isin in (%s, %s) group by isin"
+
+    run(database, RecordedActions(), YEAR_2024)
+    recent = rows(postgres_dsn, placed, (SHRIRAM_OLD, SHRIRAM_NEW))
+    list_shriram(postgres_dsn, SHRIRAM_OLD, date(2016, 12, 12), date(2024, 12, 20))
+    ask_for_every_day(postgres_dsn)
+    metadata = run(database, RecordedActions(), YEAR_2024)
+
+    assert (recent, metadata["failed"]) == ([], 0)
+    assert rows(postgres_dsn, placed, (SHRIRAM_OLD, SHRIRAM_NEW)) == [(SHRIRAM_OLD,)]
+
+
+def test_an_action_from_before_the_history_begins_belongs_to_the_first_listing(
+    database: PointedDatabase, postgres_dsn: str
+) -> None:
+    unlink_shriram(postgres_dsn)
+    with psycopg.connect(postgres_dsn, options=f"-csearch_path={MIGRATION_SCHEMA},public") as open_:
+        open_.execute("delete from listing where isin = %s", (SHRIRAM_OLD,))
+        open_.commit()
+    ask_for_every_day(postgres_dsn)
+
+    run(database, RecordedActions(), YEAR_2024)
+
+    shriram = rows(
+        postgres_dsn,
+        "select isin from corporate_action where isin in (%s, %s) group by isin",
+        (SHRIRAM_OLD, SHRIRAM_NEW),
+    )
+    assert shriram == [(SHRIRAM_NEW,)]

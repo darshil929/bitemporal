@@ -20,7 +20,7 @@ from dagster import AssetExecutionContext, AssetKey, MaterializeResult, asset
 
 from pipelines.facts import persist_actions, record_ingestion
 from pipelines.models.corporate_action import CorporateActionRecord
-from pipelines.resources import CorporateActions, Database
+from pipelines.resources import Bhavcopies, CorporateActions, Database
 from pipelines.sources.bse.corporate_actions import ScripResolver, Stretch, years
 from pipelines.sources.errors import SchemaDrift, SourceError
 from pipelines.sources.registry import SourceDefinition
@@ -51,6 +51,16 @@ select scrip_code, listing_date, delisting_date, isin
 from listing
 where exchange = 'BSE' and scrip_code is not null
 order by scrip_code, listing_date
+"""
+
+# The first day of a range a source was never asked for.
+FIRST_UNREAD = """
+select min(day)::date
+from generate_series(%s::date, %s::date, interval '1 day') as day
+where not exists (
+    select from ingestion_log
+    where source_id = %s and partition_key = to_char(day, 'YYYY-MM-DD')
+)
 """
 
 # Successions at NSE first, since the venue's own records name its ISINs, then at BSE.
@@ -114,6 +124,14 @@ def bse_listings(connection: psycopg.Connection) -> dict[str, tuple[Stretch, ...
     for code, first, last, isin in connection.execute(STRETCHES):
         listed[code].append((first, last, isin))
     return {code: tuple(stretches) for code, stretches in listed.items()}
+
+
+def first_unread_day(connection: psycopg.Connection, through: date) -> date | None:
+    """The first day of BSE's prices never asked for, none where each has been."""
+    prices = Bhavcopies().definition("BSE")
+    begins = min(version.effective_from for version in prices.schema_version)
+    row = connection.execute(FIRST_UNREAD, (begins, through, prices.source_id)).fetchone()
+    return row[0] if row else None
 
 
 def held_actions(
@@ -421,7 +439,9 @@ def ingest_actions(
 ) -> MaterializeResult[None]:
     with database.connect() as connection:
         current = isins_now(connection)
-        resolver = ScripResolver(bse_listings(connection), current)
+        resolver = ScripResolver(
+            bse_listings(connection), current, first_unread_day(connection, collected_on)
+        )
         last_listed = dict(connection.execute(SCRIP_CODES).fetchall())
         listed_as = {isin: last_listed[code] for isin, code in connection.execute(LISTED)}
         adapter = actions.adapter()
