@@ -239,10 +239,12 @@ cache_policy = "every reading"
 owner_notes = """
 The exchange's own endpoints behind its public issue pages, undocumented, answering one issue by
 the number the exchange gives it. A mainboard issue has BSE's own book and the consolidated one of
-both venues. The book moves every few minutes while bidding is open, and on the last day some are
-stamped as late as 19:00. An issue the exchange no longer holds the bids of is answered with zeros
-and no time, which is a missing book. The edge answers 403 to a client that does not present a
-current browser's headers.
+both venues. An SME issue has a book at an address of its own, which counts applications under a
+heading that calls them shares, and an empty answer at the consolidated address. The book moves
+every few minutes while bidding is open, and on the last day some are stamped as late as 19:00. An
+issue the exchange no longer holds the bids of is answered with zeros and no time, which is a
+missing book. The two sizes of non-institutional bid do not always make up their category. The edge
+answers 403 to a client that does not present a current browser's headers.
 Public issues sit outside the SEBI equity cash market curation, so no row there names them.
 """
 

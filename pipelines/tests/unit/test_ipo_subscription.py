@@ -15,7 +15,6 @@ from pipelines.sources.bse.ipo_subscription import (
     BOOKS,
     SOURCE_ID,
     BseIpoSubscription,
-    CategoryDemand,
     parse_book,
 )
 from pipelines.sources.cache import DiskCache
@@ -26,8 +25,11 @@ CASSETTES = Path(__file__).resolve().parents[1] / "fixtures" / "cassettes" / SOU
 BASE = "https://api.bseindia.com/BseIndiaAPI/api"
 INDIA = ZoneInfo("Asia/Kolkata")
 OWN, CONSOLIDATED = BOOKS["mainboard"]
+(SME,) = BOOKS["sme"]
 
 ATOMBERG = "8138"
+ANJALI = "8158"
+APAR = "8156"
 
 
 def recorded(name: str) -> bytes:
@@ -59,6 +61,7 @@ def test_the_consolidated_book_of_a_mainboard_issue_is_read_by_category() -> Non
         "employees": (338_983, 7_687_464),
         "total": (57_736_392, 7_653_141_930),
     }
+    assert book.disagreements == ()
 
 
 def test_the_exchanges_own_book_states_its_time_in_another_form() -> None:
@@ -66,9 +69,64 @@ def test_the_exchanges_own_book_states_its_time_in_another_form() -> None:
 
     assert book.book == "bse"
     assert book.exchange_as_of == datetime(2026, 12, 15, 17, 0, tzinfo=INDIA)
-    assert book.demand("total") == CategoryDemand(
-        category="total", shares_offered=57_736_392, shares_bid=3_295_396_502
+    total = book.demand("total")
+    assert total is not None
+    assert (total.shares_offered, total.shares_bid) == (57_736_392, 3_295_396_502)
+    assert book.disagreements == ()
+
+
+def test_an_sme_book_counts_its_applications() -> None:
+    """Each individual applies for two lots of 1,600, so the count accounts for every share bid."""
+    book = parse_book(recorded(f"{APAR}_sme"), SME)
+
+    individual = book.demand("retail")
+    total = book.demand("total")
+    assert individual is not None and individual.applications == 2_771
+    assert individual.shares_bid == 8_867_200 == 2_771 * 3_200
+    assert total is not None and (total.shares_offered, total.shares_bid) == (1_796_800, 16_969_600)
+    assert book.exchange_as_of == datetime(2026, 12, 22, 18, 59, 12, tzinfo=INDIA)
+
+
+@pytest.mark.parametrize(
+    ("name", "endpoint", "offered", "parent"),
+    [
+        (f"{ANJALI}_consolidated", CONSOLIDATED, 3_061_225, 3_222_656),
+        (f"{APAR}_sme", SME, 360_000, 486_400),
+    ],
+)
+def test_halves_that_miss_their_category_are_marked_and_kept(
+    name: str, endpoint: Any, offered: int, parent: int
+) -> None:
+    book = parse_book(recorded(name), endpoint)
+
+    halves = [book.demand(f"non_institutional_{size}_10_lakh") for size in ("above", "up_to")]
+    whole = book.demand("non_institutional")
+    assert sum(half.shares_offered or 0 for half in halves if half) == offered
+    assert whole is not None and whole.shares_offered == parent
+    assert book.halves_add_up is False
+    assert book.disagreements == ("the non-institutional halves do not add up to their category",)
+
+
+def test_a_count_that_does_not_fit_the_rest_of_its_book_is_marked() -> None:
+    """The odds of an SME application rest on the count of applications."""
+
+    def misprinted(rows: list[dict[str, Any]]) -> None:
+        next(row for row in rows if row["SRNo"] == "3").update(col8="27710", col5="1.0617")
+
+    book = parse_book(altered(f"{APAR}_sme", "table1", misprinted), SME)
+
+    assert book.disagreements == (
+        "the categories do not add up to the total",
+        "the non-institutional halves do not add up to their category",
+        "the shares of retail do not make the times printed",
     )
+
+
+def test_an_sme_book_without_its_count_of_applications_is_refused() -> None:
+    moved = altered(f"{APAR}_sme", "table1", lambda rows: rows[0].update(col8="Rating"))
+
+    with pytest.raises(SchemaDrift):
+        parse_book(moved, SME)
 
 
 def test_a_reserved_category_nobody_has_bid_in_yet_is_kept_at_zero() -> None:
@@ -128,6 +186,11 @@ def test_a_row_that_cannot_be_read_costs_itself_alone_and_is_named() -> None:
 
     assert len(book.categories) == 10
     assert book.unread == ("4 employee reserved states no bids", "7 eligible fund holders")
+    assert book.disagreements == (
+        "the categories do not add up to the total",
+        "row not read: 4 employee reserved states no bids",
+        "row not read: 7 eligible fund holders",
+    )
 
 
 def adapter(cache: DiskCache) -> BseIpoSubscription:
