@@ -2,7 +2,9 @@
 
 import json
 import logging
+import os
 import re
+import secrets
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
@@ -17,7 +19,8 @@ class DiskCache:
 
     Entries are never evicted, and a file a venue corrects is held beside the copy it corrects,
     named for the day the change was noticed. Re-reading a file costs a request against a rate
-    limited endpoint, so the validators it was served with are held beside it.
+    limited endpoint, so the validators it was served with are held beside it. An entry reaches its
+    name whole or not at all, since a held partition is read back rather than fetched.
     """
 
     def __init__(self, root: Path) -> None:
@@ -37,8 +40,7 @@ class DiskCache:
 
     def write(self, source_id: str, partition_key: str, suffix: str, payload: bytes) -> Path:
         path = self.path_for(source_id, partition_key, suffix)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(payload)
+        _write_whole(path, payload)
         logger.info(
             "source response cached",
             extra={
@@ -97,8 +99,25 @@ class DiskCache:
     ) -> None:
         if validators:
             path = self._validators_path(source_id, partition_key, suffix)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(dict(validators)))
+            _write_whole(path, json.dumps(dict(validators)).encode())
 
     def _validators_path(self, source_id: str, partition_key: str, suffix: str) -> Path:
         return self.path_for(source_id, partition_key, f"{suffix}.validators.json")
+
+
+def _write_whole(path: Path, payload: bytes) -> None:
+    """Writes beside the final name and takes that name once every byte is on disk.
+
+    The partial file starts with a dot and ends in `.partial`, so no read or listing of a partition
+    matches one that a killed process leaves behind.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f".{path.name}.{secrets.token_hex(8)}.partial")
+    try:
+        with partial.open("xb") as file:
+            file.write(payload)
+            file.flush()
+            os.fsync(file.fileno())
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)

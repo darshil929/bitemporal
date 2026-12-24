@@ -80,12 +80,22 @@ class ThrottledClient:
             reraise=True,
         )
 
-    def get(self, url: str, headers: Mapping[str, str] | None = None) -> bytes:
-        return self._respond(url, headers).content
+    def get(
+        self,
+        url: str,
+        headers: Mapping[str, str] | None = None,
+        read_timeout_seconds: float | None = None,
+    ) -> bytes:
+        return self._respond(url, headers, read_timeout_seconds).content
 
-    def get_answer(self, url: str, headers: Mapping[str, str] | None = None) -> Answer:
+    def get_answer(
+        self,
+        url: str,
+        headers: Mapping[str, str] | None = None,
+        read_timeout_seconds: float | None = None,
+    ) -> Answer:
         """The file with the validators a later request can send back."""
-        return answer_of(self._respond(url, headers))
+        return answer_of(self._respond(url, headers, read_timeout_seconds))
 
     def get_if_changed(
         self, url: str, held: Mapping[str, str], headers: Mapping[str, str] | None = None
@@ -99,16 +109,33 @@ class ThrottledClient:
             return None
         return answer_of(response)
 
-    def _respond(self, url: str, headers: Mapping[str, str] | None) -> httpx.Response:
+    def _respond(
+        self,
+        url: str,
+        headers: Mapping[str, str] | None,
+        read_timeout_seconds: float | None = None,
+    ) -> httpx.Response:
         try:
-            response: httpx.Response = self._retrying(self._request, url, headers)
+            response: httpx.Response = self._retrying(
+                self._request, url, headers, self._timeout(read_timeout_seconds)
+            )
         except (httpx.HTTPStatusError, httpx.TransportError) as error:
             raise SourceUnavailable(f"{self.source_id} did not serve {url}") from error
         return response
 
-    def _request(self, url: str, headers: Mapping[str, str] | None = None) -> httpx.Response:
+    def _timeout(self, read_seconds: float | None) -> httpx.Timeout:
+        own = self._client.timeout
+        if read_seconds is None:
+            return own
+        return httpx.Timeout(connect=own.connect, read=read_seconds, write=own.write, pool=own.pool)
+
+    def _request(
+        self, url: str, headers: Mapping[str, str] | None, timeout: httpx.Timeout
+    ) -> httpx.Response:
         self._throttle.wait()
-        response = self._client.get(url, headers=dict(headers) if headers else None)
+        response = self._client.get(
+            url, headers=dict(headers) if headers else None, timeout=timeout
+        )
 
         if response.status_code == httpx.codes.NOT_FOUND:
             raise NotPublished(f"{self.source_id} has nothing at {url}")
