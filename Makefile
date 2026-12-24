@@ -14,7 +14,7 @@ export VCPKG_ROOT
 export SANITIZER
 
 PRESET := $(if $(SANITIZER),sanitizer,default)
-PYTHON_SRC := api/src pipelines/src scripts
+PYTHON_SRC := api/src model-client/src pipelines/src scripts
 CPP_SOURCES = $(shell find engine -path engine/build -prune -o \
 	\( -name '*.cpp' -o -name '*.hpp' \) -print)
 SQL_SOURCES = $(shell find infra pipelines -name '*.sql' -not -path '*/target/*' 2>/dev/null)

@@ -35,7 +35,7 @@ repos:
       - id: mypy
         name: mypy
         language: system
-        entry: uv run mypy api/src pipelines/src scripts
+        entry: uv run mypy api/src model-client/src pipelines/src scripts
         pass_filenames: false
         types: [python]
 

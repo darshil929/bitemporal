@@ -5,6 +5,7 @@ description = "Personal equity analysis platform for Indian, US and UK markets"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "bitemporal-api",
+    "bitemporal-model-client",
     "bitemporal-pipelines",
 ]
 
@@ -12,10 +13,11 @@ dependencies = [
 package = false
 
 [tool.uv.workspace]
-members = ["api", "engine", "pipelines"]
+members = ["api", "engine", "model-client", "pipelines"]
 
 [tool.uv.sources]
 bitemporal-api = { workspace = true }
+bitemporal-model-client = { workspace = true }
 bitemporal-pipelines = { workspace = true }
 btcore = { workspace = true, editable = false }
 
@@ -34,7 +36,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["api/tests", "pipelines/tests", "scripts/tests"]
+testpaths = ["api/tests", "model-client/tests", "pipelines/tests", "scripts/tests"]
 pythonpath = ["scripts", "pipelines/tests"]
 # Contract checks reach the real venues, so they are opt in and run only in the nightly workflow.
 addopts = "-m 'not contract'"
@@ -43,16 +45,16 @@ markers = ["contract: reads a live endpoint and asserts its columns are unchange
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["api/src", "pipelines/src", "pipelines/tests", "scripts"]
+src = ["api/src", "model-client/src", "pipelines/src", "pipelines/tests", "scripts"]
 
 [tool.ruff.lint]
 extend-select = ["I"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["api", "btcore", "pipelines"]
+known-first-party = ["api", "btcore", "model_client", "pipelines"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = ["api/src", "pipelines/src", "pipelines/tests", "scripts"]
+mypy_path = ["api/src", "model-client/src", "pipelines/src", "pipelines/tests", "scripts"]
 explicit_package_bases = true

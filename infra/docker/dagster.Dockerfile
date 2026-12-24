@@ -26,6 +26,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY api api
 COPY engine/pyproject.toml engine/pyproject.toml
+COPY model-client model-client
 COPY pipelines pipelines
 # The engine comes from the wheel built above, so the runtime image carries no compiler.
 RUN uv sync --no-dev --frozen --no-install-package btcore
