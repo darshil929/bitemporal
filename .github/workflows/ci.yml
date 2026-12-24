@@ -44,6 +44,7 @@ jobs:
               - *shared
               - 'api/**'
               - 'engine/**'
+              - 'model-client/**'
               - 'pipelines/**'
               - 'scripts/**'
               - 'pyproject.toml'
