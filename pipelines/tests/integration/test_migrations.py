@@ -25,6 +25,8 @@ ISSUE_TABLES = frozenset(
         "ipo_terms",
         "ipo_subscription",
         "ipo_capture_run",
+        "ipo_document",
+        "ipo_document_fact",
     }
 )
 MANAGED_TABLES = (
