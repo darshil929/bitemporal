@@ -1,7 +1,9 @@
-"""When the daily sync runs: each evening once both venues have published, and each morning.
+"""When the daily sync and the capture of public issues run. Each schedule is stopped until a
+deployment starts it.
 
-Both runs read the seven days ending that day in India, so a file published after the evening run
-is read the next morning. The schedule is stopped until a deployment starts it.
+The sync runs each evening once both venues have published, and each morning. Both runs read the
+seven days ending that day in India, so a file published after the evening run is read the next
+morning. The capture runs four times each weekday.
 """
 
 from dagster import (
@@ -12,7 +14,15 @@ from dagster import (
 )
 
 from pipelines.assets.ingestion.corporate_actions import VENUE_TIME
-from pipelines.jobs import RANGE_END, RANGE_START, daily_sync, sync_window
+from pipelines.ipo_capture_times import CAPTURE_CRONS
+from pipelines.jobs import (
+    CAPTURE_TIME_TAG,
+    RANGE_END,
+    RANGE_START,
+    daily_sync,
+    ipo_capture,
+    sync_window,
+)
 
 EVENING_AND_MORNING = ["30 20 * * *", "30 7 * * *"]
 
@@ -28,3 +38,15 @@ def daily_sync_schedule(context: ScheduleEvaluationContext) -> RunRequest:
     day = context.scheduled_execution_time.astimezone(VENUE_TIME).date()
     first, last = sync_window(day)
     return RunRequest(tags={RANGE_START: first.isoformat(), RANGE_END: last.isoformat()})
+
+
+@schedule(
+    job=ipo_capture,
+    cron_schedule=CAPTURE_CRONS,
+    execution_timezone=VENUE_TIME.key,
+    default_status=DefaultScheduleStatus.STOPPED,
+    description="The books of public issues at 11:00, 14:00, 17:15 and 19:15 in India, on weekdays.",
+)
+def ipo_capture_schedule(context: ScheduleEvaluationContext) -> RunRequest:
+    due = context.scheduled_execution_time.astimezone(VENUE_TIME)
+    return RunRequest(tags={CAPTURE_TIME_TAG: due.isoformat()})

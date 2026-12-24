@@ -11,6 +11,8 @@ from pipelines.config.settings import DatabaseSettings, SourceSettings
 from pipelines.sources.bse.bhavcopy import BseBhavcopy
 from pipelines.sources.bse.corporate_actions import BseCorporateActions
 from pipelines.sources.bse.delivery import BseDelivery
+from pipelines.sources.bse.ipo_subscription import SOURCE_ID as ISSUE_BOOK_SOURCE
+from pipelines.sources.bse.ipo_subscription import BseIpoSubscription
 from pipelines.sources.bse.public_issues import SOURCE_ID as PUBLIC_ISSUE_SOURCE
 from pipelines.sources.bse.public_issues import BsePublicIssues
 from pipelines.sources.bse.scrip_list import BseScripList
@@ -183,3 +185,26 @@ class PublicIssues(ConfigurableResource[None]):
             Throttle(1 / definition.requests_per_second),
         )
         return BsePublicIssues(client, DiskCache(settings.source_cache_dir), definition.base_url)
+
+
+class IssueBooks(ConfigurableResource[None]):
+    """BSE's books of a public issue, throttled at the rate their registry entry states.
+
+    A capture asks the same host for the list and its terms just before, so the first book waits its
+    turn as the others do.
+    """
+
+    def definition(self) -> SourceDefinition:
+        return next(item for item in load_definitions() if item.source_id == ISSUE_BOOK_SOURCE)
+
+    def adapter(self) -> BseIpoSubscription:
+        settings = SourceSettings()
+        definition = self.definition()
+        throttle = Throttle(1 / definition.requests_per_second)
+        throttle.wait()
+        client = ThrottledClient(
+            definition.source_id,
+            httpx.Client(headers={"User-Agent": settings.source_user_agent}, follow_redirects=True),
+            throttle,
+        )
+        return BseIpoSubscription(client, DiskCache(settings.source_cache_dir), definition.base_url)

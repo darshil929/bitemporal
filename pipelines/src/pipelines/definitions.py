@@ -11,24 +11,25 @@ from pipelines import assets, checks
 from pipelines.assets.transform.dbt import dbt_project, table_assets
 from pipelines.flow_requests import flow_request_sensor
 from pipelines.flow_run_monitoring import flow_run_sensor
-from pipelines.jobs import daily_sync, history_bootstrap
+from pipelines.jobs import daily_sync, history_bootstrap, ipo_capture
 from pipelines.resources import (
     Bhavcopies,
     CorporateActions,
     Database,
     Deliveries,
+    IssueBooks,
     NseActions,
     NseLists,
     PublicIssues,
     ScripLists,
 )
-from pipelines.schedules import daily_sync_schedule
+from pipelines.schedules import daily_sync_schedule, ipo_capture_schedule
 
 defs = Definitions(
     assets=[*load_assets_from_package_module(assets), *table_assets()],
     asset_checks=load_asset_checks_from_package_module(checks),
-    jobs=[history_bootstrap, daily_sync],
-    schedules=[daily_sync_schedule],
+    jobs=[history_bootstrap, daily_sync, ipo_capture],
+    schedules=[daily_sync_schedule, ipo_capture_schedule],
     sensors=[flow_request_sensor, flow_run_sensor],
     resources={
         "database": Database(),
@@ -39,6 +40,7 @@ defs = Definitions(
         "scrip_lists": ScripLists(),
         "nse_lists": NseLists(),
         "public_issues": PublicIssues(),
+        "issue_books": IssueBooks(),
         "dbt": DbtCliResource(project_dir=dbt_project),
     },
 )
