@@ -1,0 +1,193 @@
+"""An issue is linked to the instrument that listed under its symbol, where that is certain."""
+
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta
+
+import psycopg
+import pytest
+from alembic.config import Config
+from dagster import build_asset_context
+
+from fixtures.database import MIGRATION_SCHEMA, PointedDatabase
+from pipelines.assets.ipo.listing_linkage import ipo_listing_linkage
+from pipelines.india_clock import INDIA
+from pipelines.ipo_issue_matching import store_issue
+from pipelines.ipo_listing_linkage import link_listings
+from pipelines.sources.bse.public_issues import IssueTerms, PublicIssue
+
+READ_AT = datetime(2026, 12, 10, 11, tzinfo=INDIA)
+NOW = datetime(2026, 12, 21, 11, tzinfo=INDIA)
+
+ATOMBERG = "INE0PF101013"
+RELIANCE = "INE002A01018"
+# An ISIN issued in place of an older one.
+SPLIT = "INE002A01026"
+FIRST_DAY = date(2026, 12, 18)
+
+
+@pytest.fixture
+def schema(migrated: Config, postgres_dsn: str) -> Iterator[psycopg.Connection]:
+    with psycopg.connect(
+        postgres_dsn, options=f"-csearch_path={MIGRATION_SCHEMA},public"
+    ) as connection:
+        yield connection
+
+
+def add_issue(
+    connection: psycopg.Connection,
+    number: str = "8138",
+    closes: int = 15,
+    symbol: str | None = "ATOMBERG",
+    read_at: datetime = READ_AT,
+) -> int:
+    opens_on, closes_on = date(2026, 12, 11), date(2026, 12, closes)
+    issue = PublicIssue(
+        issue_number=number,
+        name="Atomberg Technologies Limited",
+        board="mainboard",
+        status="forthcoming",
+        opens_on=opens_on,
+        closes_on=closes_on,
+        price_band=None,
+    )
+    terms = IssueTerms(
+        issue_number=number,
+        symbol=symbol,
+        opens_on=opens_on,
+        closes_on=closes_on,
+        shares_offered=None,
+        price_band=None,
+        market_lot=None,
+        minimum_bid_quantity=None,
+    )
+    return store_issue(connection, issue, terms, read_at).issue_id
+
+
+def list_instrument(
+    connection: psycopg.Connection,
+    isin: str,
+    venue: str,
+    symbol: str = "ATOMBERG",
+    first_day: date = FIRST_DAY,
+) -> None:
+    connection.execute(
+        "insert into instrument_master (isin, name, country, instrument_type)"
+        " values (%s, %s, 'IN', 'equity') on conflict do nothing",
+        (isin, symbol),
+    )
+    connection.execute(
+        "insert into listing (isin, exchange, local_symbol, listing_date) values (%s, %s, %s, %s)",
+        (isin, venue, symbol, first_day),
+    )
+
+
+def links(connection: psycopg.Connection) -> list[tuple[object, ...]]:
+    return connection.execute(
+        "select reached.issue_id, isin.value, reached.as_of_date, isin.as_of_date, isin.source_id"
+        " from ipo_state_transition as reached left join ipo_issue_identifier as isin"
+        " on isin.issue_id = reached.issue_id and isin.kind = 'isin' where state = 'listed'"
+        " order by reached.issue_id"
+    ).fetchall()
+
+
+def test_an_issue_is_linked_on_the_day_its_instrument_first_traded_at_bse(
+    schema: psycopg.Connection,
+) -> None:
+    """NSE can list it some days before, and can hold the symbol for another company."""
+    issue = add_issue(schema)
+    list_instrument(schema, ATOMBERG, "NSE", first_day=date(2026, 12, 16))
+    assert link_listings(schema, NOW).linked == []
+
+    for first_day in (date(2026, 12, 21), FIRST_DAY):
+        list_instrument(schema, ATOMBERG, "BSE", first_day=first_day)
+    found = link_listings(schema, NOW)
+
+    assert (found.linked, found.unlinked) == ([issue], [])
+    assert links(schema) == [(issue, ATOMBERG, FIRST_DAY, FIRST_DAY, "bse_bhavcopy_equity")]
+    assert link_listings(schema, NOW).linked == []
+
+
+def test_a_symbol_two_instruments_listed_under_is_refused(schema: psycopg.Connection) -> None:
+    issue = add_issue(schema)
+    list_instrument(schema, ATOMBERG, "BSE")
+    list_instrument(schema, RELIANCE, "NSE")
+
+    found = link_listings(schema, NOW)
+
+    assert found.unlinked == [f"issue {issue}: ATOMBERG leads to {RELIANCE}, {ATOMBERG}"]
+    assert links(schema) == []
+
+
+def test_an_instrument_two_issues_lead_to_is_refused(schema: psycopg.Connection) -> None:
+    """A company whose first issue failed can file again and use the same symbol."""
+    add_issue(schema, "8138", 14)
+    list_instrument(schema, ATOMBERG, "BSE")
+    assert len(link_listings(schema, NOW).linked) == 1
+
+    add_issue(schema, "8901", 15)
+    found = link_listings(schema, NOW)
+
+    assert (found.linked, len(found.unlinked)) == ([], 1)
+
+
+@pytest.mark.parametrize("first_day", [date(2024, 1, 2), date(2026, 12, 15), date(2027, 1, 15)])
+def test_a_listing_opened_at_another_time_is_not_the_issues(
+    schema: psycopg.Connection, first_day: date
+) -> None:
+    add_issue(schema)
+    list_instrument(schema, RELIANCE, "BSE", first_day=first_day)
+
+    assert link_listings(schema, NOW).linked == []
+
+
+def test_an_instrument_that_traded_before_is_not_the_issues(schema: psycopg.Connection) -> None:
+    """One is renamed to the symbol after years, the other changes its ISIN in a split."""
+    add_issue(schema)
+    list_instrument(schema, RELIANCE, "NSE", symbol="RELIANCE", first_day=date(2011, 6, 22))
+    list_instrument(schema, RELIANCE, "BSE")
+    list_instrument(schema, SPLIT, "BSE")
+    schema.execute(
+        "insert into instrument_succession values (%s, 'BSE', %s, %s)", (RELIANCE, SPLIT, FIRST_DAY)
+    )
+
+    assert link_listings(schema, NOW).linked == []
+
+
+def test_the_symbol_and_the_last_day_read_most_recently_are_followed(
+    schema: psycopg.Connection,
+) -> None:
+    add_issue(schema, closes=20, symbol="ATOMTECH")
+    issue = add_issue(schema, closes=15, read_at=READ_AT + timedelta(days=1))
+    list_instrument(schema, ATOMBERG, "BSE")
+
+    assert link_listings(schema, NOW).linked == [issue]
+
+
+def test_two_runs_at_once_link_an_issue_once(schema: psycopg.Connection, postgres_dsn: str) -> None:
+    issue = add_issue(schema)
+    list_instrument(schema, ATOMBERG, "BSE")
+    schema.commit()
+    assert link_listings(schema, NOW).linked == [issue]
+
+    options = f"-csearch_path={MIGRATION_SCHEMA},public"
+    with psycopg.connect(postgres_dsn, options=options) as second, ThreadPoolExecutor(1) as pool:
+        waiting = pool.submit(link_listings, second, NOW)
+        with pytest.raises(TimeoutError):
+            waiting.result(timeout=0.3)
+        schema.commit()
+
+        assert waiting.result(timeout=10).linked == []
+
+
+def test_a_link_that_is_not_certain_fails_the_check(
+    schema: psycopg.Connection, postgres_dsn: str
+) -> None:
+    add_issue(schema)
+    list_instrument(schema, ATOMBERG, "BSE")
+    list_instrument(schema, RELIANCE, "NSE")
+    schema.commit()
+
+    result = ipo_listing_linkage(build_asset_context(), PointedDatabase(dsn=postgres_dsn))
+
+    assert result.check_results[0].passed is False
