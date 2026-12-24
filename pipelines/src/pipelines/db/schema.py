@@ -87,6 +87,19 @@ FLOW_RUN_LISTS = ("failures", "warned_checks", "failed_checks", "failed_steps", 
 
 IPO_BOARDS = ("mainboard", "sme")
 IPO_IDENTIFIER_KINDS = ("name", "cin", "bse_ipo_no", "exchange_symbol", "isin")
+IPO_STATES = (
+    "drhp_filed",
+    "sebi_observation",
+    "rhp_filed",
+    "bidding_open",
+    "bidding_closed",
+    "allotment",
+    "listed",
+    "withdrawn",
+)
+# Told apart by the share of an issue reserved for retail investors: at least 35 percent for a
+# company with a record of profits, at most 10 for one without.
+IPO_ROUTES = ("profitability", "institutional")
 # A company's registration: listed or not, industry, state, year, type and number.
 CIN_PATTERN = "^[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$"
 # A fact is dated no later than the day in India it was read.
@@ -94,6 +107,7 @@ KNOWN_ONCE_READ = "as_of_date <= (observed_at at time zone 'Asia/Kolkata')::date
 
 PRICE = Numeric(18, 4)
 RATIO = Numeric(18, 6)
+AMOUNT = Numeric(20, 2)
 
 
 class Base(DeclarativeBase):
@@ -994,4 +1008,76 @@ class IpoIssueIdentifier(Base):
             unique=True,
             postgresql_where=text("kind = 'bse_ipo_no'"),
         ),
+    )
+
+
+class IpoStateTransition(Base):
+    """A state an issue reached, dated the day that became known. Bidding extended after it closed
+    opens again on a later day."""
+
+    __tablename__ = "ipo_state_transition"
+
+    issue_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("ipo_issue.issue_id"), primary_key=True
+    )
+    state: Mapped[str] = mapped_column(Text, primary_key=True)
+    as_of_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source_id: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (
+        CheckConstraint(_in_list("state", IPO_STATES), name="state"),
+        CheckConstraint(KNOWN_ONCE_READ, name="known_once_read"),
+    )
+
+
+class IpoTerms(Base):
+    """What a source states of an issue's terms, a row when first read and another when changed.
+
+    A term the source does not state is empty. The terms belong to the issue rather than its board,
+    since two issues of one board can follow different rules.
+    """
+
+    __tablename__ = "ipo_terms"
+
+    issue_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("ipo_issue.issue_id"), primary_key=True
+    )
+    source_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    as_of_date: Mapped[date] = mapped_column(Date)
+    opens_on: Mapped[date | None] = mapped_column(Date)
+    closes_on: Mapped[date | None] = mapped_column(Date)
+    # Equal where the issue is offered at one price.
+    price_low: Mapped[Decimal | None] = mapped_column(PRICE)
+    price_high: Mapped[Decimal | None] = mapped_column(PRICE)
+    issue_price: Mapped[Decimal | None] = mapped_column(PRICE)
+    lot_size: Mapped[int | None] = mapped_column(Integer)
+    minimum_shares: Mapped[int | None] = mapped_column(Integer)
+    # As the source states it: with the anchor investors' shares until they are allotted, before
+    # bidding opens, and without them after.
+    shares_offered: Mapped[int | None] = mapped_column(BigInteger)
+    fresh_amount: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    offer_for_sale_amount: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    route: Mapped[str | None] = mapped_column(Text)
+    # The rules for the smallest application, where the issuer states which it follows.
+    rule_set: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        CheckConstraint(KNOWN_ONCE_READ, name="known_once_read"),
+        CheckConstraint("closes_on >= opens_on", name="closes_after_it_opens"),
+        CheckConstraint(
+            "(price_low is null) = (price_high is null) and price_low > 0"
+            " and price_high >= price_low",
+            name="price_band",
+        ),
+        CheckConstraint("issue_price > 0", name="issue_price"),
+        CheckConstraint(
+            "lot_size > 0 and minimum_shares > 0 and minimum_shares >= lot_size",
+            name="smallest_application",
+        ),
+        CheckConstraint("shares_offered > 0", name="shares_offered"),
+        CheckConstraint("fresh_amount >= 0 and offer_for_sale_amount >= 0", name="amounts"),
+        CheckConstraint(_in_list("route", IPO_ROUTES), name="route"),
+        CheckConstraint("rule_set <> ''", name="rule_set"),
     )

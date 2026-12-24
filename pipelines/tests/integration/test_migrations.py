@@ -17,7 +17,7 @@ REGISTRY_TABLES = frozenset({"source_registry", "source_schema_version"})
 DERIVED_TABLES = frozenset({"daily_features_a", "daily_features_b", "feature_release"})
 ACCOUNT_TABLES = frozenset({"app_user", "app_session", "app_setting", "user_setting"})
 RUN_TABLES = frozenset({"flow_run", "flow_run_step", "flow_request"})
-ISSUE_TABLES = frozenset({"ipo_issue", "ipo_issue_identifier"})
+ISSUE_TABLES = frozenset({"ipo_issue", "ipo_issue_identifier", "ipo_state_transition", "ipo_terms"})
 MANAGED_TABLES = (
     IDENTITY_TABLES
     | FACT_TABLES
