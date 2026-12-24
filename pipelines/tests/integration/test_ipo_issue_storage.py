@@ -52,6 +52,8 @@ def add_fact(connection: psycopg.Connection, table: str, issue: int, **values: o
 
 FACTS: dict[str, dict[str, object]] = {
     "ipo_issue_identifier": {"kind": "name", "value": "Atomberg Technologies Limited"},
+    "ipo_state_transition": {"state": "rhp_filed"},
+    "ipo_terms": {"price_low": 120, "price_high": 127, "lot_size": 118, "minimum_shares": 118},
 }
 
 
@@ -145,3 +147,73 @@ def test_an_identifier_that_is_not_of_its_kind_is_refused(
 ) -> None:
     with pytest.raises(psycopg.errors.CheckViolation):
         add_fact(schema, "ipo_issue_identifier", add_issue(schema), kind=kind, value=value)
+
+
+def test_bidding_extended_after_it_closed_opens_again_on_a_later_day(
+    schema: psycopg.Connection,
+) -> None:
+    issue = add_issue(schema)
+    seen = datetime(2026, 12, 24, 6, 0, tzinfo=UTC)
+    for state, day in (("bidding_open", 18), ("bidding_closed", 22), ("bidding_open", 23)):
+        add_fact(
+            schema,
+            "ipo_state_transition",
+            issue,
+            state=state,
+            as_of_date=date(2026, 12, day),
+            observed_at=seen,
+        )
+
+    assert schema.execute("select count(*) from ipo_state_transition").fetchone() == (3,)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        add_fact(schema, "ipo_state_transition", issue, state="gmp_quoted")
+
+
+def test_a_state_reached_on_a_day_is_held_once_whenever_it_is_read(
+    schema: psycopg.Connection,
+) -> None:
+    issue = add_issue(schema)
+    add_fact(schema, "ipo_state_transition", issue, state="rhp_filed")
+
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        later = READ_AT.replace(day=10)
+        add_fact(schema, "ipo_state_transition", issue, state="rhp_filed", observed_at=later)
+
+
+def test_changed_terms_stand_beside_the_terms_first_read(schema: psycopg.Connection) -> None:
+    issue = add_issue(schema, board="sme")
+    add_fact(schema, "ipo_terms", issue, opens_on=date(2026, 12, 18), closes_on=date(2026, 12, 22))
+    add_fact(
+        schema,
+        "ipo_terms",
+        issue,
+        opens_on=date(2026, 12, 18),
+        closes_on=date(2026, 12, 24),
+        observed_at=datetime(2026, 12, 22, 6, 0, tzinfo=UTC),
+    )
+
+    closes = schema.execute("select closes_on from ipo_terms order by observed_at").fetchall()
+    assert closes == [(date(2026, 12, 22),), (date(2026, 12, 24),)]
+
+
+@pytest.mark.parametrize(
+    "terms",
+    [
+        {"price_low": 127, "price_high": 120},
+        {"price_low": 120},
+        {"opens_on": date(2026, 12, 15), "closes_on": date(2026, 12, 11)},
+        {"lot_size": 1600, "minimum_shares": 1200},
+        {"minimum_shares": 0},
+        {"issue_price": 0},
+        {"shares_offered": 0},
+        {"fresh_amount": -1},
+        {"offer_for_sale_amount": -1},
+        {"route": "unstated"},
+        {"rule_set": ""},
+    ],
+)
+def test_terms_no_issue_can_have_are_refused(
+    schema: psycopg.Connection, terms: dict[str, object]
+) -> None:
+    with pytest.raises(psycopg.errors.CheckViolation):
+        add_fact(schema, "ipo_terms", add_issue(schema), **terms)
