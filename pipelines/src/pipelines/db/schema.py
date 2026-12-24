@@ -100,6 +100,27 @@ IPO_STATES = (
 # Told apart by the share of an issue reserved for retail investors: at least 35 percent for a
 # company with a record of profits, at most 10 for one without.
 IPO_ROUTES = ("profitability", "institutional")
+# The consolidated book holds every bid: both venues' for a mainboard issue, and BSE's alone for an
+# issue on its SME platform, which no other venue takes bids for.
+IPO_BOOKS = ("bse", "consolidated")
+# The four kinds of institution are parts of the institutions, and the two sizes of bid parts of the
+# non-institutional investors.
+IPO_CATEGORIES = (
+    "institutions",
+    "foreign_institutions",
+    "domestic_institutions",
+    "mutual_funds",
+    "other_institutions",
+    "non_institutional",
+    "non_institutional_above_10_lakh",
+    "non_institutional_up_to_10_lakh",
+    "retail",
+    "employees",
+    "shareholders",
+    "policy_holders",
+    "total",
+)
+IPO_CAPTURE_OUTCOMES = ("stored", "unchanged", "failed", "missed")
 # A company's registration: listed or not, industry, state, year, type and number.
 CIN_PATTERN = "^[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$"
 # A fact is dated no later than the day in India it was read.
@@ -1080,4 +1101,69 @@ class IpoTerms(Base):
         CheckConstraint("fresh_amount >= 0 and offer_for_sale_amount >= 0", name="amounts"),
         CheckConstraint(_in_list("route", IPO_ROUTES), name="route"),
         CheckConstraint("rule_set <> ''", name="rule_set"),
+    )
+
+
+class IpoSubscription(Base):
+    """The shares one category had bid for in one book of an issue, as one reading found them.
+
+    A book carries two times: its own, which the exchange states, and the time it was read. A book
+    the exchange states no time for is a missing book and is not stored, so no row here stands for
+    one. How many times a category is covered is computed from the shares.
+    """
+
+    __tablename__ = "ipo_subscription"
+
+    issue_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("ipo_issue.issue_id"), primary_key=True
+    )
+    source_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    book: Mapped[str] = mapped_column(Text, primary_key=True)
+    category: Mapped[str] = mapped_column(Text, primary_key=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    as_of_date: Mapped[date] = mapped_column(Date)
+    exchange_as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Absent where the exchange states none: a kind of institution, or a category the issue reserves
+    # nothing for.
+    shares_offered: Mapped[int | None] = mapped_column(BigInteger)
+    shares_bid: Mapped[int] = mapped_column(BigInteger)
+    # Counted by the exchange for SME issues alone.
+    applications: Mapped[int | None] = mapped_column(BigInteger)
+
+    __table_args__ = (
+        CheckConstraint(_in_list("book", IPO_BOOKS), name="book"),
+        CheckConstraint(_in_list("category", IPO_CATEGORIES), name="category"),
+        CheckConstraint(KNOWN_ONCE_READ, name="known_once_read"),
+        CheckConstraint("shares_offered > 0", name="shares_offered"),
+        CheckConstraint("shares_bid >= 0", name="shares_bid"),
+        CheckConstraint("applications >= 0", name="applications"),
+    )
+
+
+class IpoCaptureRun(Base):
+    """A time an issue's books were due to be read, and what came of it.
+
+    A capture that never ran has a row of its own, so a gap in an issue's books names the time that
+    left it. The captures are recorded apart from `ingestion_log`, whose failures count against the
+    flow running at the time.
+    """
+
+    __tablename__ = "ipo_capture_run"
+
+    issue_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("ipo_issue.issue_id"), primary_key=True
+    )
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    ran_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[str] = mapped_column(Text)
+    detail: Mapped[str | None] = mapped_column(Text)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint(_in_list("outcome", IPO_CAPTURE_OUTCOMES), name="outcome"),
+        CheckConstraint("(outcome = 'missed') = (ran_at is null)", name="missed_never_ran"),
+        CheckConstraint("ran_at >= scheduled_at", name="ran_when_due"),
+        CheckConstraint("outcome <> 'failed' or detail is not null", name="failure_has_detail"),
     )
