@@ -1,21 +1,64 @@
 """The client spaces requests, retries transient failures and reports an absent file."""
 
+import socketserver
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from datetime import date
+from pathlib import Path
+from threading import Thread
+from types import SimpleNamespace
 
 import httpx
 import pytest
 import respx
 
+from pipelines.sources.bse.bhavcopy import BseBhavcopy
+from pipelines.sources.cache import DiskCache
 from pipelines.sources.client import Throttle, ThrottledClient
 from pipelines.sources.errors import NotPublished, SourceUnavailable
 
 SOURCE_ID = "bse_bhavcopy_equity"
 URL = "https://example.test/BhavCopy_20260731.CSV"
 PAYLOAD = b"TradDt,ISIN\n"
+FILE = b"".join(b"2026-07-31,INE%06d\n" % number for number in range(5000))
 
 
 def build_client() -> ThrottledClient:
     return ThrottledClient(SOURCE_ID, httpx.Client(), Throttle(0.0), initial_backoff_seconds=0.001)
+
+
+def local_client(read_timeout_seconds: float = 5.0) -> ThrottledClient:
+    transport = httpx.Client(trust_env=False, timeout=httpx.Timeout(5.0, read=read_timeout_seconds))
+    return ThrottledClient(SOURCE_ID, transport, Throttle(0.0))
+
+
+def answer(body: bytes, *headers: str) -> bytes:
+    return "\r\n".join(["HTTP/1.1 200 OK", *headers, "", ""]).encode() + body
+
+
+@contextmanager
+def venue(served: bytes, silent_seconds: float = 0.0) -> Iterator[str]:
+    """A server on this host that sends every request one answer and closes the connection."""
+
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self) -> None:
+            self.request.recv(65536)
+            time.sleep(silent_seconds)
+            with suppress(OSError):
+                self.request.sendall(served)
+
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler) as server:
+        Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{server.server_address[1]}"
+        finally:
+            server.shutdown()
+
+
+@pytest.fixture
+def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tenacity.nap.time", SimpleNamespace(sleep=lambda seconds: None))
 
 
 @respx.mock
@@ -79,3 +122,44 @@ def test_the_throttle_spaces_successive_releases() -> None:
     throttle.wait()
 
     assert time.monotonic() - started >= interval
+
+
+CUT_DOWNLOADS = {
+    "stated length": answer(FILE[: len(FILE) // 2], f"Content-Length: {len(FILE)}"),
+    "chunked": answer(b"%x\r\n" % len(FILE) + FILE[:1000], "Transfer-Encoding: chunked"),
+}
+
+
+@pytest.mark.usefixtures("no_backoff")
+@pytest.mark.parametrize("cut", CUT_DOWNLOADS.values(), ids=CUT_DOWNLOADS.keys())
+def test_a_download_cut_short_is_not_held(tmp_path: Path, cut: bytes) -> None:
+    with venue(cut) as base_url:
+        adapter = BseBhavcopy(local_client(), DiskCache(tmp_path), base_url)
+
+        with pytest.raises(SourceUnavailable):
+            adapter.fetch(date(2026, 7, 31))
+
+    assert not list(tmp_path.rglob("*"))
+
+
+@pytest.mark.usefixtures("no_backoff")
+def test_a_slow_file_is_read_within_the_timeout_its_caller_allows() -> None:
+    client = local_client(read_timeout_seconds=0.02)
+
+    with venue(answer(FILE, f"Content-Length: {len(FILE)}"), silent_seconds=0.15) as base_url:
+        with pytest.raises(SourceUnavailable):
+            client.get(base_url)
+
+        assert client.get(base_url, read_timeout_seconds=5.0) == FILE
+        assert client.get_answer(base_url, read_timeout_seconds=5.0).content == FILE
+
+
+@respx.mock
+def test_every_attempt_allows_the_silence_its_caller_asked_for() -> None:
+    route = respx.get(URL).mock(
+        side_effect=[httpx.Response(503), httpx.Response(200, content=PAYLOAD)]
+    )
+
+    build_client().get(URL, read_timeout_seconds=60.0)
+
+    assert [call.request.extensions["timeout"]["read"] for call in route.calls] == [60.0, 60.0]
