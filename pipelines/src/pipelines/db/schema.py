@@ -1,5 +1,5 @@
-"""Table definitions for instrument identity, the market facts keyed on it and the figures
-derived from them."""
+"""Table definitions for instrument identity, the market facts keyed on it, the figures derived
+from them, and public issues before they list."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -84,6 +84,13 @@ FLOW_REQUEST_STATUSES = ("requested", "started", "refused", "finished", "cancell
 # The report's lists: failed days, ranges and lists; checks warned and failed with their rows;
 # failed steps; assets the run planned and did not materialize.
 FLOW_RUN_LISTS = ("failures", "warned_checks", "failed_checks", "failed_steps", "unmaterialized")
+
+IPO_BOARDS = ("mainboard", "sme")
+IPO_IDENTIFIER_KINDS = ("name", "cin", "bse_ipo_no", "exchange_symbol", "isin")
+# A company's registration: listed or not, industry, state, year, type and number.
+CIN_PATTERN = "^[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$"
+# A fact is dated no later than the day in India it was read.
+KNOWN_ONCE_READ = "as_of_date <= (observed_at at time zone 'Asia/Kolkata')::date"
 
 PRICE = Numeric(18, 4)
 RATIO = Numeric(18, 6)
@@ -930,4 +937,61 @@ class FlowRequest(Base):
             "(status in ('started', 'finished')) = (started_at is not null)", name="started"
         ),
         CheckConstraint("(status = 'finished') = (finished_at is not null)", name="finished"),
+    )
+
+
+class IpoIssue(Base):
+    """A public issue under a key of its own, since a prospectus may print no ISIN and one company
+    can file for an issue more than once.
+
+    What is known of an issue is held in the tables keyed on it. The row itself is identity rather
+    than a fact: the issue a company filed before is linked once a document shows it.
+    """
+
+    __tablename__ = "ipo_issue"
+
+    issue_id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    board: Mapped[str] = mapped_column(Text)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    previous_issue_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("ipo_issue.issue_id")
+    )
+
+    __table_args__ = (
+        CheckConstraint(_in_list("board", IPO_BOARDS), name="board"),
+        CheckConstraint("previous_issue_id <> issue_id", name="follows_another"),
+    )
+
+
+class IpoIssueIdentifier(Base):
+    """A name or number a source gave an issue, with the time it was read.
+
+    An ISIN is linked at listing and reaches `instrument_master` with its first bar, so no foreign
+    key holds it there.
+    """
+
+    __tablename__ = "ipo_issue_identifier"
+
+    issue_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("ipo_issue.issue_id"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(Text, primary_key=True)
+    value: Mapped[str] = mapped_column(Text, primary_key=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    as_of_date: Mapped[date] = mapped_column(Date)
+    source_id: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (
+        CheckConstraint(_in_list("kind", IPO_IDENTIFIER_KINDS), name="kind"),
+        CheckConstraint("value = btrim(value) and value <> ''", name="value"),
+        CheckConstraint(f"kind <> 'isin' or value ~ '{ISIN_PATTERN}'", name="isin_format"),
+        CheckConstraint(f"kind <> 'cin' or value ~ '{CIN_PATTERN}'", name="cin_format"),
+        CheckConstraint(KNOWN_ONCE_READ, name="known_once_read"),
+        # The exchange numbers each issue once.
+        Index(
+            "uq_ipo_issue_identifier_bse_ipo_no",
+            "value",
+            unique=True,
+            postgresql_where=text("kind = 'bse_ipo_no'"),
+        ),
     )
