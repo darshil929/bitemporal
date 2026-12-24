@@ -121,6 +121,29 @@ version = "bse_scrip_list_json"
 effective_from = 2026-10-02
 
 [[source]]
+source_id = "bse_public_issues"
+tier = 2
+base_url = "https://api.bseindia.com/BseIndiaAPI/api"
+requests_per_second = 0.33
+cache_policy = "every reading"
+owner_notes = """
+The exchange's own endpoints behind its public issue pages, undocumented, sent the same browser
+headers as the list of scrips. GetPublicIssue_par lists open and forthcoming issues of every kind;
+an initial public offer carries IR_flag IPO, a further one FPO. GetMkt_ISSUE_BBS_IPO answers one
+issue's terms, its minimum bid in shares and its shares without the anchor investors' part once that
+is allotted, before bidding opens; until then they include it. A note can follow a term, set off by
+a bar. Neither carries an ISIN, and their scrip code is a temporary one the listed security never
+takes, so it is not read. The terms arrive with the names, addresses, phone numbers and email
+addresses of the issue's bankers and registrar, so only named fields of them are held.
+Public issues sit outside the SEBI equity cash market curation, so no row there names them. No
+answer says when a term was announced, so a term carries the day it was read.
+"""
+
+[[source.schema_version]]
+version = "bse_public_issues_json"
+effective_from = 2026-12-22
+
+[[source]]
 source_id = "nse_equity_list"
 tier = 2
 base_url = "https://nsearchives.nseindia.com/"
