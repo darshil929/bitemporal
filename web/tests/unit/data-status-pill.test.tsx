@@ -50,6 +50,7 @@ const FAILED: DataStatus = {
   stale_since: null,
   days_never_asked: 2,
   running: null,
+  issue_captures: null,
 };
 
 function answering(status: DataStatus): void {

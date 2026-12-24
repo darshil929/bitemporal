@@ -1077,11 +1077,13 @@ export interface components {
          *     first that applies: `failed` when the last run failed; `stale` when a weekday after the day the
          *     pages show has ended without figures and its files were due by 07:30 India time the next
          *     morning, a weekday both venues' price files answered not published excepted; `updating` while a
-         *     request waits or runs; else `fresh`.
+         *     request waits or runs; else `fresh`. The state is of the market data alone; `issue_captures` is
+         *     null until a capture of a public issue has been due.
          */
         DataStatusResponse: {
             /** Days Never Asked */
             days_never_asked: number;
+            issue_captures: components["schemas"]["IssueCapturesResponse"] | null;
             last_run: components["schemas"]["LastRunResponse"] | null;
             /** Published Day */
             published_day: string | null;
@@ -1306,6 +1308,22 @@ export interface components {
             status: "ok";
         };
         /**
+         * IncompleteIssueResponse
+         * @description A public issue with times missed or failed, the newest first. `closes_on` is its last day of
+         *     bids, and `closing_book_read_at` when its closing book was first read, which can be after a
+         *     missed close, and null until then.
+         */
+        IncompleteIssueResponse: {
+            /** Closes On */
+            closes_on: string | null;
+            /** Closing Book Read At */
+            closing_book_read_at: string | null;
+            /** Company Name */
+            company_name: string | null;
+            /** Missed */
+            missed: components["schemas"]["MissedCaptureResponse"][];
+        };
+        /**
          * IncompleteSessionResponse
          * @description A venue's session on the published day that failed its checks, and why.
          */
@@ -1374,6 +1392,17 @@ export interface components {
             superseded_by: string | null;
             /** Venues */
             venues: ("BSE" | "NSE")[];
+        };
+        /**
+         * IssueCapturesResponse
+         * @description The captures of public issues: when the books of one were last read whole, and the issues with
+         *     a time found missed or failed over the last seven days, the latest first.
+         */
+        IssueCapturesResponse: {
+            /** Incomplete */
+            incomplete: components["schemas"]["IncompleteIssueResponse"][];
+            /** Last Captured At */
+            last_captured_at: string | null;
         };
         /**
          * IssuedPasswordResponse
@@ -1553,6 +1582,23 @@ export interface components {
             moved_up: components["schemas"]["MovedMostResponse"];
             /** Mover Sources */
             mover_sources: components["schemas"]["SourceResponse"][];
+        };
+        /**
+         * MissedCaptureResponse
+         * @description A time an issue's books were due to be read and were not: `missed` where no capture ran,
+         *     `failed` where one ran and a book could not be read.
+         */
+        MissedCaptureResponse: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "missed" | "failed";
+            /**
+             * Scheduled At
+             * Format: date-time
+             */
+            scheduled_at: string;
         };
         /**
          * MovedMostResponse

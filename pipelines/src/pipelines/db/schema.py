@@ -514,6 +514,8 @@ class IngestionLog(Base):
 FEATURE_TABLES = ("daily_features_a", "daily_features_b")
 # The view readers query, over one of the feature tables. Created by a migration.
 FEATURES_VIEW = "mart_daily_features"
+# The view the data status reads the captures of public issues from. Created by a migration too.
+CAPTURES_VIEW = "mart_ipo_captures"
 
 
 class DailyFeatureColumns:

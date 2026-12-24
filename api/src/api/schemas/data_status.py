@@ -57,12 +57,46 @@ class RunningSyncResponse(BaseModel):
     time_left: DurationResponse | None
 
 
+class MissedCaptureResponse(BaseModel):
+    """A time an issue's books were due to be read and were not: `missed` where no capture ran,
+    `failed` where one ran and a book could not be read."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    scheduled_at: datetime
+    outcome: Literal["missed", "failed"]
+
+
+class IncompleteIssueResponse(BaseModel):
+    """A public issue with times missed or failed, the newest first. `closes_on` is its last day of
+    bids, and `closing_book_read_at` when its closing book was first read, which can be after a
+    missed close, and null until then."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    company_name: str | None
+    closes_on: date | None
+    closing_book_read_at: datetime | None
+    missed: list[MissedCaptureResponse]
+
+
+class IssueCapturesResponse(BaseModel):
+    """The captures of public issues: when the books of one were last read whole, and the issues with
+    a time found missed or failed over the last seven days, the latest first."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    last_captured_at: datetime | None
+    incomplete: list[IncompleteIssueResponse]
+
+
 class DataStatusResponse(BaseModel):
     """How current the market data is: `unknown` with no run recorded and none running; else the
     first that applies: `failed` when the last run failed; `stale` when a weekday after the day the
     pages show has ended without figures and its files were due by 07:30 India time the next
     morning, a weekday both venues' price files answered not published excepted; `updating` while a
-    request waits or runs; else `fresh`."""
+    request waits or runs; else `fresh`. The state is of the market data alone; `issue_captures` is
+    null until a capture of a public issue has been due."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -73,3 +107,4 @@ class DataStatusResponse(BaseModel):
     stale_since: date | None
     days_never_asked: int
     running: RunningSyncResponse | None
+    issue_captures: IssueCapturesResponse | None

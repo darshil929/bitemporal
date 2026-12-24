@@ -15,6 +15,7 @@ const FRESH: DataStatus = {
   last_run: null,
   running: null,
   days_never_asked: 0,
+  issue_captures: null,
 };
 
 const listOf = (id: number, name: string, is_default: boolean): Watchlist => ({
