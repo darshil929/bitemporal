@@ -11,6 +11,8 @@ from pipelines.config.settings import DatabaseSettings, SourceSettings
 from pipelines.sources.bse.bhavcopy import BseBhavcopy
 from pipelines.sources.bse.corporate_actions import BseCorporateActions
 from pipelines.sources.bse.delivery import BseDelivery
+from pipelines.sources.bse.public_issues import SOURCE_ID as PUBLIC_ISSUE_SOURCE
+from pipelines.sources.bse.public_issues import BsePublicIssues
 from pipelines.sources.bse.scrip_list import BseScripList
 from pipelines.sources.cache import DiskCache
 from pipelines.sources.client import Throttle, ThrottledClient
@@ -164,3 +166,20 @@ class Deliveries(ConfigurableResource[None]):
         if venue == "NSE":
             return NseDelivery(client, cache, definition.base_url)
         return BseDelivery(client, cache, definition.base_url)
+
+
+class PublicIssues(ConfigurableResource[None]):
+    """BSE's list of public issues, throttled at the rate its registry entry states."""
+
+    def definition(self) -> SourceDefinition:
+        return next(item for item in load_definitions() if item.source_id == PUBLIC_ISSUE_SOURCE)
+
+    def adapter(self) -> BsePublicIssues:
+        settings = SourceSettings()
+        definition = self.definition()
+        client = ThrottledClient(
+            definition.source_id,
+            httpx.Client(headers={"User-Agent": settings.source_user_agent}, follow_redirects=True),
+            Throttle(1 / definition.requests_per_second),
+        )
+        return BsePublicIssues(client, DiskCache(settings.source_cache_dir), definition.base_url)

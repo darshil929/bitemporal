@@ -16,6 +16,12 @@ from pipelines.jobs import BOOTSTRAP, FLOW_TAG, SYNC, daily_sync, history_bootst
 INGESTION = ("bse_bhavcopy", "nse_bhavcopy", "bse_delivery", "nse_delivery")
 
 
+def market_assets() -> set[AssetKey]:
+    """Every asset but those of the jobs that run beside the flows."""
+    graph = defs.resolve_asset_graph()
+    return {key for key in graph.materializable_asset_keys if graph.get(key).group_name != "ipo"}
+
+
 def test_definitions_loads() -> None:
     assert isinstance(defs, Definitions)
 
@@ -148,14 +154,12 @@ def test_the_registry_is_written_before_either_venues_prices() -> None:
 
 
 @pytest.mark.parametrize(("job", "flow"), [("history_bootstrap", BOOTSTRAP), ("daily_sync", SYNC)])
-def test_each_flow_runs_every_asset_under_its_flow_tag(job: str, flow: str) -> None:
+def test_each_flow_runs_every_market_asset_under_its_flow_tag(job: str, flow: str) -> None:
     resolved = defs.resolve_job_def(job)
 
     assert resolved.tags[FLOW_TAG] == flow
     assert resolved.partitions_def == INGESTION_DAYS
-    assert resolved.asset_layer.selected_asset_keys == set(
-        defs.resolve_asset_graph().materializable_asset_keys
-    )
+    assert resolved.asset_layer.selected_asset_keys == market_assets()
 
 
 @pytest.mark.parametrize("job", ["history_bootstrap", "daily_sync"])
