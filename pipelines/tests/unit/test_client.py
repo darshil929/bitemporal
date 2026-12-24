@@ -97,7 +97,7 @@ def test_a_client_error_is_not_retried() -> None:
     with respx.mock:
         route = respx.get(URL).mock(return_value=httpx.Response(403))
 
-        with pytest.raises(SourceUnavailable):
+        with pytest.raises(SourceUnavailable, match="status 403$"):
             build_client().get(URL)
 
         assert route.call_count == 1
@@ -107,7 +107,7 @@ def test_a_client_error_is_not_retried() -> None:
 def test_a_transport_failure_is_retried_then_reported() -> None:
     route = respx.get(URL).mock(side_effect=httpx.ConnectError("no route"))
 
-    with pytest.raises(SourceUnavailable):
+    with pytest.raises(SourceUnavailable, match="ConnectError$"):
         build_client().get(URL)
 
     assert route.call_count == 5
@@ -163,3 +163,41 @@ def test_every_attempt_allows_the_silence_its_caller_asked_for() -> None:
     build_client().get(URL, read_timeout_seconds=60.0)
 
     assert [call.request.extensions["timeout"]["read"] for call in route.calls] == [60.0, 60.0]
+
+
+def corrupt_answer() -> httpx.Response:
+    return httpx.Response(
+        200, headers={"Content-Encoding": "gzip"}, stream=httpx.ByteStream(b"no gzip")
+    )
+
+
+@respx.mock
+def test_an_answer_that_cannot_be_decoded_is_asked_for_again() -> None:
+    route = respx.get(URL).mock(
+        side_effect=[corrupt_answer(), httpx.Response(200, content=PAYLOAD)]
+    )
+
+    assert build_client().get(URL) == PAYLOAD
+    assert route.call_count == 2
+
+
+@pytest.mark.usefixtures("no_backoff")
+@respx.mock
+def test_an_answer_that_never_decodes_is_a_source_that_did_not_serve() -> None:
+    route = respx.get(URL).mock(side_effect=lambda request: corrupt_answer())
+
+    with pytest.raises(SourceUnavailable, match="DecodingError$"):
+        build_client().get(URL)
+
+    assert route.call_count == 5
+
+
+@respx.mock
+def test_an_address_that_redirects_without_end_is_not_retried() -> None:
+    route = respx.get(URL).respond(302, headers={"Location": URL})
+    following = httpx.Client(follow_redirects=True, max_redirects=2)
+
+    with pytest.raises(SourceUnavailable, match="TooManyRedirects$"):
+        ThrottledClient(SOURCE_ID, following, Throttle(0.0)).get(URL)
+
+    assert route.call_count == 3

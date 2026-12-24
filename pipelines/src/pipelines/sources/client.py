@@ -49,11 +49,19 @@ class Throttle:
 
 
 def _is_transient(exception: BaseException) -> bool:
-    if isinstance(exception, httpx.TransportError):
+    # A body damaged on its way fails to decode.
+    if isinstance(exception, httpx.TransportError | httpx.DecodingError):
         return True
     if isinstance(exception, httpx.HTTPStatusError):
         return exception.response.status_code in RETRYABLE_STATUS
     return False
+
+
+def _cause_of(error: httpx.HTTPError) -> str:
+    """The status answered, or the kind of failure where no usable answer arrived."""
+    if isinstance(error, httpx.HTTPStatusError):
+        return f"status {error.response.status_code}"
+    return type(error).__name__
 
 
 class ThrottledClient:
@@ -119,8 +127,10 @@ class ThrottledClient:
             response: httpx.Response = self._retrying(
                 self._request, url, headers, self._timeout(read_timeout_seconds)
             )
-        except (httpx.HTTPStatusError, httpx.TransportError) as error:
-            raise SourceUnavailable(f"{self.source_id} did not serve {url}") from error
+        except httpx.HTTPError as error:
+            raise SourceUnavailable(
+                f"{self.source_id} did not serve {url}: {_cause_of(error)}"
+            ) from error
         return response
 
     def _timeout(self, read_seconds: float | None) -> httpx.Timeout:
