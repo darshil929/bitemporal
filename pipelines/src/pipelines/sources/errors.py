@@ -14,7 +14,7 @@ class NotPublished(SourceError):
 
 
 class SourceUnavailable(SourceError):
-    """The source could not be reached, or answered with an error after every retry."""
+    """The source could not be reached, or its answer was an error or unreadable."""
 
 
 class UnknownSchemaVersion(SourceError):
