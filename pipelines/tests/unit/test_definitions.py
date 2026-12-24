@@ -5,13 +5,13 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
-from dagster import AssetKey, AssetSelection, Definitions, define_asset_job
+from dagster import AssetKey, AssetSelection, Definitions, asset, define_asset_job
 from dagster._core.execution.api import create_execution_plan
 
 from pipelines.assets.ingestion.calendar import INGESTION_DAYS
-from pipelines.assets.transform.dbt import SOURCE_WRITERS, dbt_project
+from pipelines.assets.transform.dbt import SOURCE_WRITERS, dbt_models, dbt_project
 from pipelines.definitions import defs
-from pipelines.jobs import BOOTSTRAP, FLOW_TAG, SYNC
+from pipelines.jobs import BOOTSTRAP, FLOW_TAG, SYNC, daily_sync, history_bootstrap
 
 INGESTION = ("bse_bhavcopy", "nse_bhavcopy", "bse_delivery", "nse_delivery")
 
@@ -156,3 +156,33 @@ def test_each_flow_runs_every_asset_under_its_flow_tag(job: str, flow: str) -> N
     assert resolved.asset_layer.selected_asset_keys == set(
         defs.resolve_asset_graph().materializable_asset_keys
     )
+
+
+@pytest.mark.parametrize("job", ["history_bootstrap", "daily_sync"])
+def test_an_asset_of_another_group_stays_out_of_both_flows(job: str) -> None:
+    """A job of its own can then run beside a flow, its steps and checks no part of the flow's run."""
+
+    @asset(group_name="captures")
+    def book_capture() -> None: ...
+
+    extended = Definitions(
+        assets=[*(defs.assets or []), book_capture],
+        asset_checks=defs.asset_checks,
+        jobs=[history_bootstrap, daily_sync],
+        resources=defs.resources,
+    )
+
+    layer = extended.resolve_job_def(job).asset_layer
+
+    assert AssetKey("book_capture") in extended.resolve_asset_graph().materializable_asset_keys
+    assert layer.selected_asset_keys == defs.resolve_job_def(job).asset_layer.selected_asset_keys
+
+
+def test_the_models_alone_are_in_the_group_given_to_an_asset_that_names_none() -> None:
+    """Both flows run that group, so an asset naming no group would join them unnoticed."""
+    graph = defs.resolve_asset_graph()
+    unnamed = {
+        key for key in graph.materializable_asset_keys if graph.get(key).group_name == "default"
+    }
+
+    assert unnamed == set(dbt_models.keys)
