@@ -33,6 +33,7 @@ def recorded(dsn: str) -> Definitions:
         asset_checks=defs.asset_checks,
         jobs=[history_bootstrap, daily_sync],
         resources={
+            **(defs.resources or {}),
             "database": PointedDatabase(dsn=dsn),
             "bhavcopies": RecordedBhavcopies(
                 {

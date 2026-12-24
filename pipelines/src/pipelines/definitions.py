@@ -19,6 +19,7 @@ from pipelines.resources import (
     Deliveries,
     NseActions,
     NseLists,
+    PublicIssues,
     ScripLists,
 )
 from pipelines.schedules import daily_sync_schedule
@@ -37,6 +38,7 @@ defs = Definitions(
         "deliveries": Deliveries(),
         "scrip_lists": ScripLists(),
         "nse_lists": NseLists(),
+        "public_issues": PublicIssues(),
         "dbt": DbtCliResource(project_dir=dbt_project),
     },
 )
