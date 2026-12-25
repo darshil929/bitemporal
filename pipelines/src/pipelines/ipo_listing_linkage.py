@@ -9,7 +9,7 @@ another instrument listed under over the same days, or an instrument two issues 
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import psycopg
 
@@ -18,10 +18,13 @@ from pipelines.resources import BHAVCOPY_SOURCES
 from pipelines.sources.bse import public_issues
 
 SYMBOL_VENUE = "BSE"
+SYMBOL_SOURCE = BHAVCOPY_SOURCES[SYMBOL_VENUE]
 # An issue lists three working days after bidding closes. A delayed listing takes longer.
 LISTS_WITHIN = timedelta(days=30)
-# How many days before the last day of BSE's prices held an issue with no listing closed to be named,
-# and the most any issue not linked did.
+# BSE has published a day's prices by this time in India, hours after it usually does.
+PUBLISHED_BY = time(20, 30)
+# An issue with no listing is named once BSE's prices are held to the first of these days after its
+# close, and any issue not linked until the second.
 UNLISTED_FROM = 14
 NAMED_UNTIL = 60
 
@@ -52,11 +55,15 @@ where not exists (
 )
 order by issue.issue_id
 """
-# The listings opened under a symbol within days of a close. An instrument a venue had listed before
+# The listings opened under a symbol within days of a close, with the first day of prices held. An instrument a venue had listed before
 # is not a new one, nor is an ISIN issued in place of an older one, as a split does.
 OPENED = """
-select listing.isin, listing.exchange, listing.listing_date
+select listing.isin, listing.exchange, held.first_day
 from listing
+inner join lateral (
+    select min(trade_date) as first_day from price_daily
+    where isin = listing.isin and venue = listing.exchange
+) as held on held.first_day is not null
 where
     listing.local_symbol = %(symbol)s
     and listing.listing_date > %(closes_on)s
@@ -68,6 +75,26 @@ where
     and not exists (
         select from instrument_succession as change where change.successor_isin = listing.isin
     )
+"""
+# The first day of prices held is not the first day traded while a day before it is unread. A day
+# asked for before its prices are due, and answered as not published, is not yet read.
+UNREAD = """
+select day::date
+from generate_series(%(closes_on)s::date + 1, %(listed_on)s::date - 1, interval '1 day') as day
+where
+    extract(isodow from day) <= 5
+    and not exists (
+        select from ingestion_log
+        where
+            source_id = %(source_id)s
+            and partition_key = to_char(day, 'YYYY-MM-DD')
+            and (
+                outcome = 'succeeded'
+                or outcome = 'not_published'
+                and fetched_at at time zone 'Asia/Kolkata' >= day + %(published_by)s
+            )
+    )
+order by day
 """
 LINKED = """
 select isin.value from ipo_issue_identifier as isin
@@ -86,9 +113,11 @@ values (%s, 'listed', %s, %s, %s)
 
 @dataclass(frozen=True)
 class Listed:
-    """The day a symbol listed at BSE, and every ISIN that listed under it at either venue."""
+    """The first day of BSE's prices held for a symbol, the weekdays before it that are unread, and
+    every ISIN that listed under it at either venue."""
 
     listed_on: date
+    unread: tuple[date, ...]
     isins: frozenset[str]
 
 
@@ -107,11 +136,26 @@ def find_listing(
     values = {"symbol": symbol, "closes_on": closes_on, "lists_within": LISTS_WITHIN}
     opened = connection.execute(OPENED, values).fetchall()
     days = [day for _, exchange, day in opened if exchange == SYMBOL_VENUE]
-    return Listed(min(days), frozenset(isin for isin, *_ in opened)) if days else None
+    if not days:
+        return None
+    span = {
+        "closes_on": closes_on,
+        "listed_on": min(days),
+        "source_id": SYMBOL_SOURCE,
+        "published_by": PUBLISHED_BY,
+    }
+    return Listed(
+        listed_on=min(days),
+        unread=tuple(day for (day,) in connection.execute(UNREAD, span)),
+        isins=frozenset(isin for isin, *_ in opened),
+    )
 
 
 def link_listings(connection: psycopg.Connection, observed_at: datetime) -> Linkage:
-    """Link each issue whose instrument has listed at BSE, dated the first day it traded there."""
+    """Link each issue whose instrument has listed at BSE, dated the first day it traded there.
+
+    A link is written once, so it waits for every weekday between the close and that day to be read.
+    """
     connection.execute(HOLD_ISSUES)
     found: dict[int, Listed] = {}
     issues = connection.execute(
@@ -124,17 +168,13 @@ def link_listings(connection: psycopg.Connection, observed_at: datetime) -> Link
 
     claims = Counter(isin for (isin,) in connection.execute(LINKED))
     claims.update(isin for listing in found.values() for isin in listing.isins)
-    source_id = BHAVCOPY_SOURCES[SYMBOL_VENUE]
     linked, unlinked = [], []
     for issue_id, symbol, _, days in issues:
         listing = found.get(issue_id)
         if listing is None:
             if days is not None and UNLISTED_FROM <= days <= NAMED_UNTIL:
                 sought = f"as {symbol}" if symbol else "under a symbol not known"
-                unlinked.append(
-                    f"issue {issue_id}: no listing at BSE {sought} found within"
-                    f" {LISTS_WITHIN.days} days of its close"
-                )
+                unlinked.append(f"issue {issue_id}: no listing at BSE {sought} found yet")
             continue
         isin, *others = sorted(listing.isins)
         if others or claims[isin] > 1:
@@ -143,7 +183,14 @@ def link_listings(connection: psycopg.Connection, observed_at: datetime) -> Link
                 unlinked.append(f"issue {issue_id}: {symbol} leads to {leads}")
             continue
         day = listing.listed_on
-        connection.execute(ADD_ISIN, (issue_id, isin, observed_at, day, source_id))
-        connection.execute(ADD_LISTED, (issue_id, day, observed_at, source_id))
+        if listing.unread:
+            if days is not None and UNLISTED_FROM <= days <= NAMED_UNTIL:
+                unread = ", ".join(map(str, listing.unread))
+                unlinked.append(
+                    f"issue {issue_id}: {symbol} held from {day}, unread before: {unread}"
+                )
+            continue
+        connection.execute(ADD_ISIN, (issue_id, isin, observed_at, day, SYMBOL_SOURCE))
+        connection.execute(ADD_LISTED, (issue_id, day, observed_at, SYMBOL_SOURCE))
         linked.append(issue_id)
     return Linkage(linked=linked, unlinked=unlinked)

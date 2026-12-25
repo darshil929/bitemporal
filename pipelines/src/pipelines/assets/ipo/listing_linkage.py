@@ -1,7 +1,7 @@
 """The issues that have listed, linked to their instruments.
 
 The listings are those the last sync derived, so an issue is linked by the first capture run after
-the sync that read its first day. An issue whose link is not certain, or that has not listed two
+the sync that read its first day and every weekday since it closed. An issue whose link is not certain, or that has not listed two
 weeks after it closed, fails a check that stops nothing.
 """
 

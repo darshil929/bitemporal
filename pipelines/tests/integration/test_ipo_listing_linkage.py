@@ -31,7 +31,19 @@ def schema(migrated: Config, postgres_dsn: str) -> Iterator[psycopg.Connection]:
     with psycopg.connect(
         postgres_dsn, options=f"-csearch_path={MIGRATION_SCHEMA},public"
     ) as connection:
+        for day in (15, 16, 17):
+            answer(connection, date(2026, 12, day), "succeeded")
         yield connection
+
+
+def answer(
+    connection: psycopg.Connection, day: date, outcome: str, fetched_at: datetime = READ_AT
+) -> None:
+    connection.execute(
+        "insert into ingestion_log (source_id, partition_key, schema_version, outcome, fetched_at,"
+        " row_count) values ('bse_bhavcopy_equity', %s, 'udiff', %s, %s, %s)",
+        (day.isoformat(), outcome, fetched_at, 1 if outcome == "succeeded" else None),
+    )
 
 
 def add_issue(
@@ -79,6 +91,15 @@ def list_instrument(
     connection.execute(
         "insert into listing (isin, exchange, local_symbol, listing_date) values (%s, %s, %s, %s)",
         (isin, venue, symbol, first_day),
+    )
+    hold_bar(connection, isin, venue, symbol, first_day)
+
+
+def hold_bar(connection: psycopg.Connection, isin: str, venue: str, symbol: str, day: date) -> None:
+    connection.execute(
+        "insert into price_daily (isin, venue, trade_date, as_of_date, open, high, low, close,"
+        " volume, local_symbol) values (%s, %s, %s, %s, 1, 1, 1, 1, 1, %s)",
+        (isin, venue, day, day, symbol),
     )
 
 
@@ -200,6 +221,52 @@ def test_an_issue_is_linked_however_late_its_listing_is_read(schema: psycopg.Con
     list_instrument(schema, ATOMBERG, "BSE")
 
     assert link_listings(schema, NOW).linked == [issue]
+
+
+def test_a_listing_waits_for_the_days_before_it_to_be_read(schema: psycopg.Connection) -> None:
+    """A sync reads seven days, so prices can be held from a day after the listing. A day answered
+    as not published before its evening is not yet read."""
+    issue = add_issue(schema)
+    monday, tuesday = date(2026, 12, 21), date(2026, 12, 22)
+    list_instrument(schema, ATOMBERG, "BSE", first_day=tuesday)
+    answer(schema, FIRST_DAY, "not_published", datetime(2026, 12, 19, 8, tzinfo=INDIA))
+    answer(schema, monday, "failed", datetime(2026, 12, 21, 21, tzinfo=INDIA))
+    answer(schema, monday, "not_published", datetime(2026, 12, 21, 20, 29, tzinfo=INDIA))
+    hold_prices(schema, "BSE", 14)
+    later = NOW + timedelta(days=9)
+
+    waiting = link_listings(schema, later)
+    assert waiting.linked == []
+    assert waiting.unlinked == [
+        f"issue {issue}: ATOMBERG held from 2026-12-22, unread before: 2026-12-21"
+    ]
+
+    answer(schema, monday, "not_published", datetime(2026, 12, 21, 20, 30, tzinfo=INDIA))
+    assert link_listings(schema, later).linked == [issue]
+
+
+def test_a_day_filled_since_the_listings_were_derived_is_the_first_day(
+    schema: psycopg.Connection,
+) -> None:
+    """A sync stores a day's prices some minutes before it derives the listings from them."""
+    issue = add_issue(schema)
+    list_instrument(schema, ATOMBERG, "BSE", first_day=date(2026, 12, 21))
+    hold_bar(schema, ATOMBERG, "BSE", "ATOMBERG", FIRST_DAY)
+    answer(schema, FIRST_DAY, "succeeded")
+
+    assert link_listings(schema, NOW + timedelta(days=9)).linked == [issue]
+    assert [row[2] for row in links(schema)] == [FIRST_DAY]
+
+
+def test_an_instrument_renamed_to_the_symbol_is_dated_its_first_day(
+    schema: psycopg.Connection,
+) -> None:
+    issue = add_issue(schema)
+    list_instrument(schema, ATOMBERG, "BSE", symbol="ATOMTECH")
+    list_instrument(schema, ATOMBERG, "BSE", first_day=date(2026, 12, 23))
+
+    assert link_listings(schema, NOW + timedelta(days=9)).linked == [issue]
+    assert [row[2] for row in links(schema)] == [FIRST_DAY]
 
 
 def test_two_runs_at_once_link_an_issue_once(schema: psycopg.Connection, postgres_dsn: str) -> None:
