@@ -88,7 +88,11 @@ def test_a_capture_reads_the_list_then_the_books_due_at_its_time(database: Point
         "failed": 1,
     }
     checks = {check.check_name: check.passed for check in result.get_asset_check_evaluations()}
-    assert checks == {"every_listed_issue_is_read": True, "every_due_book_is_read": False}
+    assert checks == {
+        "every_listed_issue_is_read": True,
+        "every_due_book_is_read": False,
+        "every_closed_issue_is_linked": True,
+    }
     assert rows(database, "select distinct scheduled_at, ran_at from ipo_capture_run") == [
         (DUE, STARTED)
     ]

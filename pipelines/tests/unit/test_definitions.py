@@ -197,6 +197,7 @@ def test_the_capture_job_runs_the_issue_assets_alone_and_waits_for_no_flow() -> 
 
     assert capture.asset_layer.selected_asset_keys == {
         AssetKey("ipo_issues"),
+        AssetKey("ipo_listing_linkage"),
         AssetKey("ipo_subscription"),
         AssetKey("missed_ipo_captures"),
     }
