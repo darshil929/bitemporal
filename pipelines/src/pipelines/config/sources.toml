@@ -251,3 +251,24 @@ Public issues sit outside the SEBI equity cash market curation, so no row there 
 [[source.schema_version]]
 version = "bse_ipo_book_json"
 effective_from = 2026-12-22
+
+[[source]]
+source_id = "bse_offer_documents"
+tier = 2
+base_url = "https://api.bseindia.com/BseIndiaAPI/api"
+requests_per_second = 0.33
+cache_policy = "the list once a day, a file forever"
+owner_notes = """
+The exchange's own endpoint behind its page of offer documents, undocumented, sent the browser
+headers its API host requires. Pubissues_IPODRHP_par_ng lists the draft, red herring prospectus and
+prospectus of each mainboard company by name, with no issue number; the files stand under
+www.bseindia.com/corporates/download, which answers any client, and is sent a name that tells
+neither the project nor its owner. Of the 128 mainboard issues listed
+in 2026 every one is found by its name. Issues of the SME platform are absent. A company can stand
+on several rows. The time a file was uploaded ends its name, except on older files.
+Public issues sit outside the SEBI equity cash market curation, so no row there names them.
+"""
+
+[[source.schema_version]]
+version = "bse_offer_documents_json"
+effective_from = 2026-12-22
