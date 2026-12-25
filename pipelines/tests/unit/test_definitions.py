@@ -205,3 +205,10 @@ def test_the_capture_job_runs_the_issue_assets_alone_and_waits_for_no_flow() -> 
         AssetKey("missed_ipo_captures"),
     }
     assert FLOW_TAG not in capture.tags
+
+
+def test_the_document_job_runs_the_document_asset_alone_and_waits_for_no_flow() -> None:
+    reading = defs.resolve_job_def("offer_document_reading")
+
+    assert reading.asset_layer.selected_asset_keys == {AssetKey("offer_documents")}
+    assert FLOW_TAG not in reading.tags

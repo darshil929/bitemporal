@@ -1,10 +1,10 @@
 """The jobs a deployment runs: two flows, a history bootstrap and a daily sync, and beside them the
-capture of public issues.
+capture of public issues and the reading of their offer documents.
 
 Both flows run the market's assets over a range of days, given by Dagster's partition range tags, and
 carry the flow's name in a tag, by which a run of either is found and one flow is held to at a time.
-An asset of any other group belongs to neither. The capture carries no flow tag, so it never waits
-for a flow.
+An asset of any other group belongs to neither. The two jobs of public issues carry no flow tag, so
+they never wait for a flow.
 """
 
 from datetime import date, timedelta
@@ -46,6 +46,12 @@ ipo_capture = define_asset_job(
     "ipo_capture",
     selection=AssetSelection.groups("ipo"),
     description="Reads the public issues BSE lists and the books of those taking bids.",
+)
+
+offer_document_reading = define_asset_job(
+    "offer_document_reading",
+    selection=AssetSelection.groups("offer_documents"),
+    description="Reads the offer documents of the public issues followed.",
 )
 
 
