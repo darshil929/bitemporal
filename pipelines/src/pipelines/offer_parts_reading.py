@@ -3,13 +3,14 @@
 The division stands in a table on the first pages, whose columns differ by issuer and whose cells
 split and shift, so each cell is matched to its heading by its place on the page. A cell is read
 where the whole of it is the sentence an offer is stated in, and not searched for a figure, since
-others can stand beside the offer's own. A table that can be read in two ways is refused whole: a
-wrong figure cannot be told from a right one afterwards.
+others can stand beside the offer's own. A table that can be read in two ways, or that contradicts
+itself, is refused whole: a wrong figure cannot be told from a right one afterwards.
 """
 
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 
 from pdfplumber.page import Page
 from pydantic import BaseModel
@@ -23,11 +24,15 @@ HEADINGS = {
     "reservation": re.compile(r"eligib|reserv|qib", re.IGNORECASE),
 }
 PARTS = ("fresh_issue", "offer_for_sale")
+# Each of two parts and their total is rounded to two decimals.
+ROUNDED = Decimal("0.02")
 # Two cells stand in one column where they share more than this part of the narrower of the two.
 OVERLAP = 0.5
 
 FIGURES_BEGIN = re.compile(r"equity shares|not applicable", re.IGNORECASE)
 FIGURE = re.compile(r"[0-9]|\bnil\b|not applicable", re.IGNORECASE)
+# The next table of the page can be joined to this one, under a title across its whole width.
+NEXT_TITLE = re.compile(r"^(?:details of|offer for sale|(?:general )?risks?)\b", re.IGNORECASE)
 NO_PART = re.compile(r"(?:not applicable|nil|n\.?/?a\.?|[-\u2013\u2014])\W*", re.IGNORECASE)
 
 # A figure not yet known is printed as a mark between brackets.
@@ -38,15 +43,34 @@ GROUPED = r"[0-9]{1,3}(?:,[0-9]{2,3})*,[0-9]{3}"
 MONEY = rf"{GROUPED}(?:\.[0-9]{{1,2}})?|[0-9]{{1,3}}\.[0-9]{{1,2}}"
 MARKS = r" ?[\^*#@$\u2020\u2021]* ?"
 RUPEES = r"(?:₹|rs\.?) ?"
-SENTENCE = re.compile(
-    r"(?:(?:fresh issue|offer for sale|initial public offer) of )?(?:up ?to )?"
-    rf"(?:(?P<shares>{GROUPED})|{BLANK}){MARKS}equity shares{MARKS}"
-    rf"(?:of face value (?:of )?{RUPEES}[0-9]+(?:\.[0-9]+)?(?:/-)? each)?"
-    r"(?: \(\W?equity shares\W?\))?,? ?"
-    rf"(?:aggregating (?:up ?)?(?:to )?{RUPEES}(?:(?P<amount>{MONEY})|{BLANK}){MARKS}"
-    rf"(?P<unit>million|crore|lakh|lac)s?)?{MARKS}(?:\(\W?(?:offer|issue)\W?\))?",
-    re.IGNORECASE,
-)
+# What a cell can open with and end on, each under its own heading alone.
+OPENINGS = {
+    "fresh_issue": "fresh issue",
+    "offer_for_sale": "offer for sale",
+    "total": "initial public offer",
+}
+ENDINGS = {"fresh_issue": "fresh issue", "offer_for_sale": "offer for sale", "total": "offer|issue"}
+SENTENCES = {
+    name: re.compile(
+        rf"(?:(?:{opening}) of )?(?:up ?to )?"
+        rf"(?:(?P<shares>{GROUPED})|{BLANK}){MARKS}equity shares{MARKS}"
+        rf"(?:of face value (?:of )?{RUPEES}[0-9]+(?:\.[0-9]+)?(?:/-)? each)?"
+        r"(?: \(\W?equity shares\W?\))?,? ?"
+        rf"(?:aggregating (?:up ?)?(?:to )?{RUPEES}(?:(?P<amount>{MONEY})|{BLANK}){MARKS}"
+        rf"(?P<unit>million|crore|lakh|lac)s?)?{MARKS}(?:\(\W?(?:{ENDINGS[name]})\W?\))?",
+        re.IGNORECASE,
+    )
+    for name, opening in OPENINGS.items()
+}
+# The kinds of offer, by the parts each has. A digit in the cell was lost by the one beside it.
+KINDS = {
+    "freshissue": (True, False),
+    "offerforsale": (False, True),
+    "freshissueandofferforsale": (True, True),
+    "freshissue&offerforsale": (True, True),
+}
+# A note or a title under the table spans at least this part of its width.
+SPANNING = 0.9
 
 
 class PrintedValue(BaseModel, frozen=True):
@@ -60,7 +84,7 @@ class PrintedValue(BaseModel, frozen=True):
 
 
 class UntrustedTable(Exception):
-    """A table whose figures can be read in more than one way."""
+    """A table whose figures can be read in more than one way, or contradict each other."""
 
 
 type Cell = tuple[tuple[float, float, float, float], str]
@@ -106,10 +130,20 @@ def read_parts(page: Page) -> tuple[PrintedValue, ...] | None:
         if title is None:
             continue
         columns: list[Column] = []
-        for row in rows[title + 1 :]:
+        for at, row in enumerate(rows[title + 1 :], title + 2):
             if any(FIGURES_BEGIN.search(text) for _, text in row):
                 cells = _under_headings(row, columns)
                 parts = {name: _part(name, words) for name, words in cells.items()}
+                _check_agreement(
+                    parts, has_total=any(_names(column)[:1] == ["total"] for column in columns)
+                )
+                edges = [
+                    edge
+                    for each in rows
+                    for (left, _, right, _), _ in each
+                    for edge in (left, right)
+                ]
+                _check_one_row(rows[at:], max(edges) - min(edges))
                 return tuple(_printed(parts, page.page_number))
             for (left, _, right, _), text in row:
                 _add_heading(columns, Column(left, right, text))
@@ -172,15 +206,56 @@ def _under_headings(row: Sequence[Cell], columns: Sequence[Column]) -> dict[str,
 
 
 def _part(name: str, words: str) -> Part:
-    if name not in (*PARTS, "total") or NO_PART.fullmatch(words):
+    if name not in SENTENCES or NO_PART.fullmatch(words):
         return Part(words)
-    stated = SENTENCE.fullmatch(words)
+    stated = SENTENCES[name].fullmatch(words)
     if stated is None:
         raise UntrustedTable(
             f"the {name.replace('_', ' ')} is not stated as an offer is: {words!r}"
         )
     amount = stated["amount"]
     return Part(words, stated["shares"], amount, stated["unit"].lower() if amount else None)
+
+
+def _check_one_row(rows: Sequence[Sequence[Cell]], width: float) -> None:
+    """Refuse an offer stated over several rows, such as one for each part. A note under the table
+    is one cell as wide as the table, and so is the title of the one that follows."""
+    for row in rows:
+        if not row:
+            continue
+        (left, _, right, _), text = row[0]
+        if len(row) > 1 or right - left < SPANNING * width:
+            raise UntrustedTable("the offer is stated in more than one row")
+        if NEXT_TITLE.search(text):
+            return
+
+
+def _check_agreement(parts: dict[str, Part], *, has_total: bool) -> None:
+    """Hold the parts to the kind of offer the table names, and to their total."""
+    fresh, sale = (parts.get(name, Part("")) for name in PARTS)
+    kind = parts["kind"].words if "kind" in parts else ""
+    named = KINDS.get("".join(kind.lower().split()))
+    if named != (not fresh.is_none, not sale.is_none):
+        raise UntrustedTable(f"the parts are not those of the kind of offer named: {kind!r}")
+    total = parts.get("total")
+    if has_total and (total is None or total.is_none):
+        raise UntrustedTable("no total stands under its heading")
+    if len({part.unit for part in parts.values() if part.unit}) > 1:
+        raise UntrustedTable("the offer is stated in more than one unit of money")
+    if total is None:
+        return
+    for name, whole, stated, rounding in (
+        ("shares", total.shares, (fresh.shares, sale.shares), Decimal(0)),
+        ("money", total.amount, (fresh.amount, sale.amount), ROUNDED),
+    ):
+        if whole is None:
+            continue
+        known = [number_of(value) for value in stated if value is not None]
+        over = sum(known) - number_of(whole)
+        # A part whose own figure is not printed is still some of the total.
+        is_whole = len(known) == sum(named)
+        if abs(over) > rounding if is_whole else over >= 0:
+            raise UntrustedTable(f"the parts of the offer do not make its total in {name}")
 
 
 def _printed(parts: dict[str, Part], page: int) -> Iterator[PrintedValue]:
@@ -205,3 +280,7 @@ def _printed(parts: dict[str, Part], page: int) -> Iterator[PrintedValue]:
                 yield PrintedValue(
                     field=f"{name}_{kind}", value=value, unit=unit, page=page, quote=part.words
                 )
+
+
+def number_of(value: str) -> Decimal:
+    return Decimal(value.replace(",", ""))
