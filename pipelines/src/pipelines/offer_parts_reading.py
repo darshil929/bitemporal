@@ -15,13 +15,17 @@ from decimal import Decimal
 from pdfplumber.page import Page
 from pydantic import BaseModel
 
-TABLE_TITLE = re.compile(r"details of the (?:public )?(?:offer|issue)\b", re.IGNORECASE)
+TABLE_TITLE = re.compile(
+    r"details of (?:the )?(?:public )?(?:offer|issue)\b(?! for sale)", re.IGNORECASE
+)
 HEADINGS = {
     "kind": re.compile(r"^type", re.IGNORECASE),
     "fresh_issue": re.compile(r"\bfresh\b", re.IGNORECASE),
-    "offer_for_sale": re.compile(r"\bsale\b", re.IGNORECASE),
-    "total": re.compile(r"^total|^(?:offer|issue) size", re.IGNORECASE),
-    "reservation": re.compile(r"eligib|reserv|qib", re.IGNORECASE),
+    "offer_for_sale": re.compile(r"\bsale\b|\bofs\b", re.IGNORECASE),
+    "total": re.compile(
+        r"^total|^(?:offer|issue) size|^size of the (?:offer|issue)\W*$", re.IGNORECASE
+    ),
+    "reservation": re.compile(r"eligib|reserv|qib|remark", re.IGNORECASE),
 }
 PARTS = ("fresh_issue", "offer_for_sale")
 # Each of two parts and their total is rounded to two decimals.
@@ -32,7 +36,9 @@ OVERLAP = 0.5
 FIGURES_BEGIN = re.compile(r"equity shares|not applicable", re.IGNORECASE)
 FIGURE = re.compile(r"[0-9]|\bnil\b|not applicable", re.IGNORECASE)
 # The next table of the page can be joined to this one, under a title across its whole width.
-NEXT_TITLE = re.compile(r"^(?:details of|offer for sale|(?:general )?risks?)\b", re.IGNORECASE)
+NEXT_TITLE = re.compile(
+    r"^(?:details of|offer for sale|selling shareholders?|(?:general )?risks?)\b", re.IGNORECASE
+)
 NO_PART = re.compile(r"(?:not applicable|nil|n\.?/?a\.?|[-\u2013\u2014])\W*", re.IGNORECASE)
 
 # A figure not yet known is printed as a mark between brackets.
@@ -41,23 +47,28 @@ BLANK = r"\[ ?[^\]\d\s]{0,2} ?\]"
 # one that is not.
 GROUPED = r"[0-9]{1,3}(?:,[0-9]{2,3})*,[0-9]{3}"
 MONEY = rf"{GROUPED}(?:\.[0-9]{{1,2}})?|[0-9]{{1,3}}\.[0-9]{{1,2}}"
-MARKS = r" ?[\^*#@$\u2020\u2021]* ?"
-RUPEES = r"(?:₹|rs\.?) ?"
+# Footnotes, by a mark or by a number between brackets.
+MARKS = r" ?[\^*#@$\u2020\u2021]* ?(?:\([0-9]\) ?)*"
+RUPEES = r"(?:₹|rs\.?|re\.?) ?"
 # What a cell can open with and end on, each under its own heading alone.
 OPENINGS = {
     "fresh_issue": "fresh issue",
     "offer_for_sale": "offer for sale",
-    "total": "initial public offer",
+    "total": "initial public (?:offer|offering|issue)|public (?:offer|issue)|offer|issue",
 }
-ENDINGS = {"fresh_issue": "fresh issue", "offer_for_sale": "offer for sale", "total": "offer|issue"}
+ENDINGS = {
+    "fresh_issue": "fresh issue",
+    "offer_for_sale": "offer for sale|offered shares",
+    "total": "offer|issue",
+}
 SENTENCES = {
     name: re.compile(
-        rf"(?:(?:{opening}) of )?(?:up ?to )?"
+        rf"(?:(?:an? )?(?:{opening}) of )?(?:up ?to )?"
         rf"(?:(?P<shares>{GROUPED})|{BLANK}){MARKS}equity shares{MARKS}"
-        rf"(?:of face value (?:of )?{RUPEES}[0-9]+(?:\.[0-9]+)?(?:/-)? each)?"
+        rf"(?:(?:of|having|bearing) (?:a )?face value (?:of )?{RUPEES}[0-9]+(?:\.[0-9]+)?(?:/-)?(?: each)?)?"
         r"(?: \(\W?equity shares\W?\))?,? ?"
         rf"(?:aggregating (?:up ?)?(?:to )?{RUPEES}(?:(?P<amount>{MONEY})|{BLANK}){MARKS}"
-        rf"(?P<unit>million|crore|lakh|lac)s?)?{MARKS}(?:\(\W?(?:{ENDINGS[name]})\W?\))?",
+        rf"(?P<unit>million|crore|lakh|lac)s?)?{MARKS}(?:\(\W?(?:{ENDINGS[name]})\W?\))?\.?",
         re.IGNORECASE,
     )
     for name, opening in OPENINGS.items()
@@ -66,7 +77,9 @@ SENTENCES = {
 KINDS = {
     "freshissue": (True, False),
     "offerforsale": (False, True),
+    "ofs": (False, True),
     "freshissueandofferforsale": (True, True),
+    "freshissueandofs": (True, True),
     "freshissue&offerforsale": (True, True),
 }
 # A note or a title under the table spans at least this part of its width.
