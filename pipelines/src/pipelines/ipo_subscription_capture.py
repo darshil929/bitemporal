@@ -2,17 +2,19 @@
 
 Each issue due at a time ends that capture with one row saying what came of it. An issue whose books
 cannot be read costs itself alone. The exchange is asked before a transaction opens, so none waits
-on it.
+on it. It still serves a book for days after the last bid, so one whose close was missed is asked
+for again.
 """
 
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import psycopg
 
 from pipelines.india_clock import INDIA
+from pipelines.ipo_bidding_states import BIDDING_ENDS
 from pipelines.sources.bse import public_issues
 from pipelines.sources.bse.ipo_subscription import (
     BOOKS,
@@ -23,10 +25,21 @@ from pipelines.sources.bse.ipo_subscription import (
 )
 from pipelines.sources.errors import SourceError
 
-# The issues whose bidding days include a day, by the terms last read.
+# How long after bidding ends a closing book not yet read is still asked for.
+CLOSE_SERVED_FOR = timedelta(days=7)
+# A book read as bidding ends can be some minutes old, and lack its last bids.
+BOOK_AGE = timedelta(minutes=15)
+
+# The issues whose bidding days, by the terms last read, include the day, and those whose bidding
+# has ended lately with no capture since that read every book. An issue withdrawn before its first
+# day is among them, since nothing tells it from one whose captures all failed.
 DUE = """
 with terms as (
-    select distinct on (issue_id) issue_id, opens_on, closes_on
+    select distinct on (issue_id)
+        issue_id,
+        opens_on,
+        closes_on,
+        (closes_on + %(bidding_ends)s) at time zone 'Asia/Kolkata' as ended_at
     from ipo_terms
     where source_id = %(source_id)s
     order by issue_id, observed_at desc
@@ -37,7 +50,18 @@ from ipo_issue as issue
 inner join terms on issue.issue_id = terms.issue_id
 inner join ipo_issue_identifier as number
     on issue.issue_id = number.issue_id and number.kind = 'bse_ipo_no'
-where %(day)s between terms.opens_on and terms.closes_on
+where
+    %(day)s between terms.opens_on and terms.closes_on
+    or (
+        terms.ended_at between %(scheduled_at)s - %(close_served_for)s and %(scheduled_at)s
+        and not exists (
+            select from ipo_capture_run as run
+            where
+                run.issue_id = issue.issue_id
+                and run.ran_at >= terms.ended_at + %(book_age)s
+                and run.outcome in ('stored', 'unchanged')
+        )
+    )
 order by terms.closes_on, issue.issue_id
 """
 
@@ -81,8 +105,17 @@ class CapturedIssue:
 
 
 def due_issues(connection: psycopg.Connection, scheduled_at: datetime) -> list[DueIssue]:
-    day = scheduled_at.astimezone(INDIA).date()
-    found = connection.execute(DUE, {"source_id": public_issues.SOURCE_ID, "day": day})
+    found = connection.execute(
+        DUE,
+        {
+            "source_id": public_issues.SOURCE_ID,
+            "bidding_ends": BIDDING_ENDS,
+            "day": scheduled_at.astimezone(INDIA).date(),
+            "scheduled_at": scheduled_at,
+            "close_served_for": CLOSE_SERVED_FOR,
+            "book_age": BOOK_AGE,
+        },
+    )
     return [DueIssue(*row) for row in found]
 
 

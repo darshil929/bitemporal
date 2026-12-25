@@ -81,7 +81,11 @@ def captured_at(
                 closes_on=date(2026, 12, last),
                 price_band=None,
             )
-            store_issue(connection, issue, None, datetime(2026, 12, 18, 11, tzinfo=INDIA))
+            read_at = datetime(2026, 12, 18, 11, tzinfo=INDIA)
+            stored = store_issue(connection, issue, None, read_at)
+            # The first issue closed on 15 December with its closing book read.
+            if number == "8138":
+                connection.execute(CLOSED, (stored.issue_id,))
 
     def run(scheduled_at: datetime = CLOSING, answers: Answers = ANSWERS) -> list[CapturedIssue]:
         clock = iter(scheduled_at + timedelta(seconds=5 * step) for step in range(1, 100))
@@ -100,10 +104,14 @@ def rows(dsn: str, query: str) -> list[tuple[object, ...]]:
         return connection.execute(query).fetchall()
 
 
+CLOSED = (
+    "insert into ipo_capture_run (issue_id, scheduled_at, ran_at, outcome)"
+    " values (%s, '2026-12-15 19:15+05:30', '2026-12-15 19:15:20+05:30', 'stored')"
+)
 RUNS = (
     "select number.value, run.outcome, run.detail from ipo_capture_run as run"
     " join ipo_issue_identifier as number"
-    " on number.issue_id = run.issue_id and number.kind = 'bse_ipo_no'"
+    " on number.issue_id = run.issue_id and number.kind = 'bse_ipo_no' and number.value <> '8138'"
     " order by run.scheduled_at, number.value"
 )
 
@@ -224,6 +232,96 @@ def test_a_book_is_dated_when_its_answer_was_read(
     assert rows(postgres_dsn, "select distinct observed_at from ipo_subscription") == [
         (CLOSING + timedelta(seconds=15),)
     ]
+
+
+def test_a_closing_book_that_was_missed_is_asked_for_again_until_it_is_read(
+    captured_at: Callable[..., list[CapturedIssue]],
+) -> None:
+    captured_at(CLOSING - timedelta(hours=2))
+    morning = CLOSING + timedelta(hours=16)
+
+    refused = captured_at(morning, answers={f"{APAR} consolidated": "8156_sme"})
+    again = captured_at(morning + timedelta(hours=3))
+
+    assert [(issue.issue_number, issue.outcome) for issue in refused] == [
+        (APAR, "unchanged"),
+        (ANJALI, "failed"),
+    ]
+    assert [(issue.issue_number, issue.outcome) for issue in again] == [(ANJALI, "unchanged")]
+    assert captured_at(morning + timedelta(hours=6)) == []
+
+
+def test_a_closing_book_is_asked_for_over_the_week_after_it_closed(
+    captured_at: Callable[..., list[CapturedIssue]],
+) -> None:
+    assert captured_at(CLOSING + timedelta(days=8)) == []
+    assert len(captured_at(CLOSING + timedelta(days=6))) == 2
+
+
+def test_a_closing_book_read_later_is_dated_the_day_it_was_read(
+    captured_at: Callable[..., list[CapturedIssue]], postgres_dsn: str
+) -> None:
+    captured_at(CLOSING + timedelta(hours=16))
+
+    assert rows(
+        postgres_dsn, "select distinct as_of_date, exchange_as_of::date from ipo_subscription"
+    ) == [(date(2026, 12, 23), date(2026, 12, 22))]
+
+
+def test_a_book_read_as_bidding_ends_is_not_taken_for_the_closing_one(
+    captured_at: Callable[..., list[CapturedIssue]],
+) -> None:
+    """The exchange's books can be some minutes old when read."""
+    captured_at(CLOSING - timedelta(minutes=14))
+
+    assert len(captured_at(CLOSING + timedelta(hours=16))) == 2
+
+
+@pytest.fixture
+def never_seen_open(captured_at: Callable[..., list[CapturedIssue]], postgres_dsn: str) -> str:
+    """An issue read as forthcoming alone, with bidding days from 28 to 30 December."""
+    issue = PublicIssue(
+        issue_number="8172",
+        name="Transline Technologies Limited",
+        board="mainboard",
+        status="forthcoming",
+        opens_on=date(2026, 12, 28),
+        closes_on=date(2026, 12, 30),
+        price_band=None,
+    )
+    with connection_to(postgres_dsn) as connection:
+        store_issue(connection, issue, None, datetime(2026, 12, 24, 11, tzinfo=INDIA))
+    return issue.issue_number
+
+
+def test_an_issue_whose_bidding_was_slept_through_is_asked_for_until_its_close_is_read(
+    captured_at: Callable[..., list[CapturedIssue]], never_seen_open: str
+) -> None:
+    """A machine just awake can be without a network for its first attempt."""
+    awake = datetime(2026, 12, 31, 11, tzinfo=INDIA)
+    served: Answers = {
+        f"{never_seen_open} bse": "8158_bse",
+        f"{never_seen_open} consolidated": "8158_consolidated",
+    }
+
+    assert [issue.outcome for issue in captured_at(awake, {})] == ["failed"]
+    assert [issue.outcome for issue in captured_at(awake.replace(hour=14), served)] == ["stored"]
+    assert captured_at(awake.replace(hour=17), served) == []
+
+
+def test_a_capture_that_failed_during_bidding_does_not_lose_the_closing_book(
+    captured_at: Callable[..., list[CapturedIssue]], never_seen_open: str
+) -> None:
+    """The list and the books fail together where the network does, so nothing shows it open."""
+    captured_at(datetime(2026, 12, 28, 11, tzinfo=INDIA), {})
+    served: Answers = {
+        f"{never_seen_open} bse": "8158_bse",
+        f"{never_seen_open} consolidated": "8158_consolidated",
+    }
+
+    after = captured_at(datetime(2026, 12, 31, 11, tzinfo=INDIA), served)
+
+    assert [(issue.issue_number, issue.outcome) for issue in after] == [(never_seen_open, "stored")]
 
 
 def test_a_book_the_table_refuses_fails_its_capture_alone(
