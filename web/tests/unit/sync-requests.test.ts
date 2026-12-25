@@ -208,6 +208,7 @@ test("a member reads the day the pages show and whether a sync runs", () => {
     stale_since: null,
     days_never_asked: 0,
     running: null,
+    issue_captures: null,
   };
   expect(memberLine(status)).toBe("Figures for 20 Nov 2026. No sync running.");
   expect(memberLine({ ...status, state: "updating", running: RUNNING })).toBe(

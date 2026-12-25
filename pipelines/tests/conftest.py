@@ -6,7 +6,7 @@ from alembic.config import Config
 from psycopg import sql
 
 from fixtures.database import MIGRATION_SCHEMA
-from pipelines.db.schema import FEATURES_VIEW, Base
+from pipelines.db.schema import CAPTURES_VIEW, FEATURES_VIEW, Base
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ def dbt_built(migrated: Config, postgres_dsn: str) -> Iterator[None]:
         ).fetchall()
         schema = sql.Identifier(MIGRATION_SCHEMA)
         for (view,) in views:
-            if view == FEATURES_VIEW:
+            if view in (FEATURES_VIEW, CAPTURES_VIEW):
                 continue
             connection.execute(
                 sql.SQL("drop view if exists {}.{} cascade").format(schema, sql.Identifier(view))

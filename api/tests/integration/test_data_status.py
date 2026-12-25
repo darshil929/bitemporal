@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import AbstractAsyncContextManager
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -14,6 +14,8 @@ from api.config import ApiSettings
 from api.services import data_status
 from api.services.data_status import INDIA
 from fixtures.database import MIGRATION_SCHEMA
+from pipelines.ipo_bidding_states import BIDDING_ENDS
+from pipelines.ipo_subscription_capture import BOOK_AGE
 
 pytestmark = pytest.mark.anyio
 
@@ -55,6 +57,21 @@ STEP = (
     "insert into flow_run_step (run_id, step, started_at, ended_at, outcome)"
     " values (%s, %s, now(), now() + %s * interval '1 second', 'succeeded')"
 )
+ISSUE = (
+    "insert into ipo_issue (board, first_seen_at) values ('mainboard', now()) returning issue_id"
+)
+TERMS = (
+    "insert into ipo_terms (issue_id, source_id, observed_at, as_of_date, opens_on, closes_on)"
+    " values (%s, %s, now(), '2026-10-01', '2026-10-01', %s)"
+)
+NAME = (
+    "insert into ipo_issue_identifier (issue_id, kind, value, observed_at, as_of_date, source_id)"
+    " values (%s, 'name', %s, now(), '2026-10-01', 'bse_public_issues')"
+)
+CAPTURE = (
+    "insert into ipo_capture_run (issue_id, scheduled_at, ran_at, outcome, detail, recorded_at)"
+    " values (%s, %s, %s, %s, %s, %s)"
+)
 SOURCE_DAY = "insert into mart_source_days (source_id, trade_date, outcome) values (%s, %s, %s)"
 WARNED = {"name": "assert_capital_actions_reported_by_both_venues", "rows": 16}
 SHORT_ANSWER = {"source": "bse_corporate_actions", "key": "20260101-20261231", "detail": "short"}
@@ -92,6 +109,25 @@ class Status:
             "steps": Jsonb([]),
         }
         self.execute(RUN, values | changed)
+
+    def issue(self, *names: str, closes: str = "2026-10-09") -> int:
+        """An issue under the names it was read with, the last of them its own."""
+        options = f"-csearch_path={MIGRATION_SCHEMA},public"
+        with psycopg.connect(self.dsn, options=options) as owner:
+            row = owner.execute(ISSUE).fetchone()
+        assert row is not None
+        self.terms(row[0], closes)
+        for name in names:
+            self.execute(NAME, (row[0], name))
+        return int(row[0])
+
+    def terms(self, issue: int, closes: str | None, source: str = "bse_public_issues") -> None:
+        self.execute(TERMS, (issue, source, closes))
+
+    def capture(self, issue: int, due: str, outcome: str, recorded: str | None = None) -> None:
+        ran = None if outcome == "missed" else due
+        detail = "bse book: refused" if outcome == "failed" else None
+        self.execute(CAPTURE, (issue, due, ran, outcome, detail, recorded or due))
 
     async def read(self, signed_in: bool = True) -> httpx.Response:
         async with self.start_api(self.settings) as api:
@@ -145,6 +181,7 @@ async def test_with_no_run_recorded_the_state_is_unknown(status: Status) -> None
         "stale_since": None,
         "days_never_asked": 0,
         "running": None,
+        "issue_captures": None,
     }
 
 
@@ -320,3 +357,109 @@ async def test_a_failure_or_staleness_outranks_a_sync_running(
     status.run("2026-10-12 16:01:00+00", "failed", steps=Jsonb(["dbt_models"]))
 
     assert (stale, (await status.read()).json()["state"]) == ("stale", "failed")
+
+
+async def test_a_day_whose_every_capture_ran_names_none_missed(status: Status) -> None:
+    issue = status.issue("Krishna Buildspace Limited")
+    status.capture(issue, "2026-10-09T11:00+05:30", "stored")
+    status.capture(issue, "2026-10-09T14:00+05:30", "unchanged")
+
+    shown = (await status.read()).json()["issue_captures"]
+
+    assert shown["incomplete"] == []
+    assert datetime.fromisoformat(shown["last_captured_at"]) == datetime(
+        2026, 10, 9, 14, tzinfo=INDIA
+    )
+
+
+async def test_an_issue_with_times_missed_or_failed_lately_is_named_once(status: Status) -> None:
+    """The state speaks for the market data alone, and asking again for a closing book is no time
+    of its own."""
+    status.run("2026-10-10 02:00+00")
+    supreet, krishna = (
+        status.issue("Supreet Chemicals Limited"),
+        status.issue("Krishna", "Krishna B"),
+    )
+    status.capture(supreet, "2026-10-02T19:15+05:30", "missed")
+    status.capture(krishna, "2026-10-09T17:15+05:30", "missed")
+    status.capture(supreet, "2026-10-09T17:15+05:30", "missed")
+    status.capture(supreet, "2026-10-09T19:15+05:30", "failed")
+    status.capture(supreet, "2026-10-10T11:00+05:30", "failed")
+    status.capture(status.issue(), "2026-10-08T11:00+05:30", "missed")
+
+    body = (await status.read()).json()
+
+    assert body["issue_captures"]["last_captured_at"] is None
+    assert [
+        (
+            issue["company_name"],
+            [(at_india(gap["scheduled_at"]).hour, gap["outcome"]) for gap in issue["missed"]],
+        )
+        for issue in body["issue_captures"]["incomplete"]
+    ] == [
+        ("Supreet Chemicals Limited", [(19, "failed"), (17, "missed")]),
+        ("Krishna B", [(17, "missed")]),
+        (None, [(11, "missed")]),
+    ]
+    assert body["state"] != "failed"
+
+
+async def test_a_time_slept_through_is_named_once_it_is_found(status: Status) -> None:
+    """A machine off for more than a week records what it missed when it is on again."""
+    issue = status.issue("Transline", closes="2026-10-02")
+    status.capture(issue, "2026-10-02T19:15+05:30", "missed", recorded="2026-10-09T11:01+05:30")
+
+    [named] = (await status.read()).json()["issue_captures"]["incomplete"]
+
+    assert (named["company_name"], named["closes_on"]) == ("Transline", "2026-10-02")
+
+
+async def closing_book_read_at(status: Status) -> list[datetime | None]:
+    issues = (await status.read()).json()["issue_captures"]["incomplete"]
+    told = [issue["closing_book_read_at"] for issue in issues]
+    return [at_india(moment) if moment is not None else None for moment in told]
+
+
+async def test_a_closing_book_read_after_its_close_was_missed_is_dated(status: Status) -> None:
+    read_later, still_missing = (status.issue(name, closes="2026-10-08") for name in ("A", "B"))
+    for issue in (read_later, still_missing):
+        status.capture(issue, "2026-10-08T17:15+05:30", "stored")
+        status.capture(issue, "2026-10-08T19:15+05:30", "missed")
+    status.capture(still_missing, "2026-10-09T11:00+05:30", "failed")
+    for hour in (11, 14):
+        status.capture(read_later, f"2026-10-09T{hour}:00+05:30", "unchanged")
+
+    issues = (await status.read()).json()["issue_captures"]["incomplete"]
+
+    assert [len(issue["missed"]) for issue in issues] == [1, 1]
+    assert await closing_book_read_at(status) == [datetime(2026, 10, 9, 11, tzinfo=INDIA), None]
+
+
+async def test_a_closing_book_is_one_the_capture_itself_would_not_ask_for_again(
+    status: Status,
+) -> None:
+    held = datetime.combine(date(2026, 10, 8), BIDDING_ENDS, INDIA) + BOOK_AGE
+    for name, ran in (("A", held), ("B", held - timedelta(seconds=1))):
+        issue = status.issue(name, closes="2026-10-08")
+        status.capture(issue, "2026-10-08T11:00+05:30", "missed")
+        status.capture(issue, ran.isoformat(), "stored")
+
+    assert await closing_book_read_at(status) == [held, None]
+
+
+async def test_the_last_day_the_exchange_stated_most_recently_is_followed(status: Status) -> None:
+    """Bidding is extended by a day, and another source states no last day."""
+    issue = status.issue("Transline", closes="2026-10-08")
+    status.terms(issue, "2026-10-09")
+    status.terms(issue, None, source="prospectus")
+    status.capture(issue, "2026-10-08T19:15+05:30", "stored")
+    status.capture(issue, "2026-10-09T11:00+05:30", "failed")
+
+    [named] = (await status.read()).json()["issue_captures"]["incomplete"]
+
+    assert (named["closes_on"], len(named["missed"])) == ("2026-10-09", 1)
+    assert named["closing_book_read_at"] is None
+
+
+def at_india(told: str) -> datetime:
+    return datetime.fromisoformat(told).astimezone(INDIA)

@@ -29,6 +29,7 @@ const FRESH: DataStatus = {
   stale_since: null,
   days_never_asked: 0,
   running: null,
+  issue_captures: null,
 };
 
 const FAILED: DataStatus = {

@@ -485,11 +485,21 @@
         "type": "object"
       },
       "DataStatusResponse": {
-        "description": "How current the market data is: `unknown` with no run recorded and none running; else the\nfirst that applies: `failed` when the last run failed; `stale` when a weekday after the day the\npages show has ended without figures and its files were due by 07:30 India time the next\nmorning, a weekday both venues' price files answered not published excepted; `updating` while a\nrequest waits or runs; else `fresh`.",
+        "description": "How current the market data is: `unknown` with no run recorded and none running; else the\nfirst that applies: `failed` when the last run failed; `stale` when a weekday after the day the\npages show has ended without figures and its files were due by 07:30 India time the next\nmorning, a weekday both venues' price files answered not published excepted; `updating` while a\nrequest waits or runs; else `fresh`. The state is of the market data alone; `issue_captures` is\nnull until a capture of a public issue has been due.",
         "properties": {
           "days_never_asked": {
             "title": "Days Never Asked",
             "type": "integer"
+          },
+          "issue_captures": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IssueCapturesResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "last_run": {
             "anyOf": [
@@ -561,7 +571,8 @@
           "last_run",
           "stale_since",
           "days_never_asked",
-          "running"
+          "running",
+          "issue_captures"
         ],
         "title": "DataStatusResponse",
         "type": "object"
@@ -1051,6 +1062,61 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "IncompleteIssueResponse": {
+        "description": "A public issue with times missed or failed, the newest first. `closes_on` is its last day of\nbids, and `closing_book_read_at` when its closing book was first read, which can be after a\nmissed close, and null until then.",
+        "properties": {
+          "closes_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closes On"
+          },
+          "closing_book_read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing Book Read At"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "missed": {
+            "items": {
+              "$ref": "#/components/schemas/MissedCaptureResponse"
+            },
+            "title": "Missed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "company_name",
+          "closes_on",
+          "closing_book_read_at",
+          "missed"
+        ],
+        "title": "IncompleteIssueResponse",
+        "type": "object"
+      },
       "IncompleteSessionResponse": {
         "description": "A venue's session on the published day that failed its checks, and why.",
         "properties": {
@@ -1237,6 +1303,36 @@
           "listings"
         ],
         "title": "InstrumentResponse",
+        "type": "object"
+      },
+      "IssueCapturesResponse": {
+        "description": "The captures of public issues: when the books of one were last read whole, and the issues with\na time found missed or failed over the last seven days, the latest first.",
+        "properties": {
+          "incomplete": {
+            "items": {
+              "$ref": "#/components/schemas/IncompleteIssueResponse"
+            },
+            "title": "Incomplete",
+            "type": "array"
+          },
+          "last_captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Captured At"
+          }
+        },
+        "required": [
+          "last_captured_at",
+          "incomplete"
+        ],
+        "title": "IssueCapturesResponse",
         "type": "object"
       },
       "IssuedPasswordResponse": {
@@ -1811,6 +1907,30 @@
           "mover_sources"
         ],
         "title": "MarketSummaryResponse",
+        "type": "object"
+      },
+      "MissedCaptureResponse": {
+        "description": "A time an issue's books were due to be read and were not: `missed` where no capture ran,\n`failed` where one ran and a book could not be read.",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "missed",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "scheduled_at": {
+            "format": "date-time",
+            "title": "Scheduled At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheduled_at",
+          "outcome"
+        ],
+        "title": "MissedCaptureResponse",
         "type": "object"
       },
       "MovedMostResponse": {

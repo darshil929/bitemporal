@@ -84,6 +84,7 @@ const FRESH: DataStatus = {
   venues: [],
   last_run: null,
   running: null,
+  issue_captures: null,
   days_never_asked: 0,
 };
 

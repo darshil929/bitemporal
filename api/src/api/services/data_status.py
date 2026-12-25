@@ -1,5 +1,6 @@
 """How current the market data is: the day the pages show, each venue's latest day, the last run of
-a flow, a sync running, and whether the data is fresh, stale, updating or failed."""
+a flow, a sync running, and whether the data is fresh, stale, updating or failed; and the captures of
+public issues that were missed."""
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -23,6 +24,9 @@ FILES_DUE = time(7, 30)
 
 # A weekday both venues' price files answered not published held no session.
 PRICE_SOURCES = ["bse_bhavcopy_equity", "nse_bhavcopy_equity"]
+
+# How long a capture that was missed or failed is named.
+MISSED_NAMED_FOR = timedelta(days=7)
 
 State = Literal["fresh", "stale", "updating", "failed", "unknown"]
 
@@ -59,6 +63,22 @@ FIRST_DAY_WITHOUT_FIGURES = text(
     " and (select count(*) from mart_source_days where trade_date = day::date"
     " and source_id = any(:prices) and outcome = 'not_published') < cardinality(:prices)"
     " order by day limit 1"
+)
+
+LAST_CAPTURE = text(
+    "select count(*) as due, max(ran_at) filter (where outcome in ('stored', 'unchanged'))"
+    " as last_captured_at from mart_ipo_captures"
+)
+# A capture that asks again for a closing book repeats a time already named. A time missed while the
+# machine was off is recorded once it is on again, which can be weeks later.
+MISSED_CAPTURES = text(
+    "select issue_id, company_name, closes_on, scheduled_at, outcome,"
+    " (select min(ran_at) from mart_ipo_captures as reading"
+    " where reading.issue_id = capture.issue_id and reading.holds_closing_book)"
+    " as closing_book_read_at"
+    " from mart_ipo_captures as capture"
+    " where outcome in ('missed', 'failed') and not is_asked_again and recorded_at > :since"
+    " order by scheduled_at desc, company_name, issue_id"
 )
 
 
@@ -105,6 +125,30 @@ class RunningSync:
 
 
 @dataclass(frozen=True)
+class MissedCapture:
+    scheduled_at: datetime
+    outcome: str
+
+
+@dataclass(frozen=True)
+class IncompleteIssue:
+    """An issue with captures lately missed, and when its closing book was read if it was."""
+
+    company_name: str | None
+    closes_on: date | None
+    closing_book_read_at: datetime | None
+    missed: list[MissedCapture]
+
+
+@dataclass(frozen=True)
+class IssueCaptures:
+    """When the books of a public issue were last read whole, and the issues lately missed."""
+
+    last_captured_at: datetime | None
+    incomplete: tuple[IncompleteIssue, ...]
+
+
+@dataclass(frozen=True)
 class DataStatus:
     state: State
     published_day: date | None
@@ -113,6 +157,7 @@ class DataStatus:
     stale_since: date | None
     days_never_asked: int
     running: RunningSync | None
+    issue_captures: IssueCaptures | None
 
 
 def india_now() -> datetime:
@@ -193,7 +238,22 @@ async def resolve_data_status(transaction: AsyncSession, now: datetime) -> DataS
         stale_since=stale_since,
         days_never_asked=never_asked,
         running=running,
+        issue_captures=await issue_captures(transaction, now),
     )
+
+
+async def issue_captures(transaction: AsyncSession, now: datetime) -> IssueCaptures | None:
+    last = (await transaction.execute(LAST_CAPTURE)).one()
+    if last.due == 0:
+        return None
+    issues: dict[int, IncompleteIssue] = {}
+    for row in await transaction.execute(MISSED_CAPTURES, {"since": now - MISSED_NAMED_FOR}):
+        issue = issues.setdefault(
+            row.issue_id,
+            IncompleteIssue(row.company_name, row.closes_on, row.closing_book_read_at, []),
+        )
+        issue.missed.append(MissedCapture(row.scheduled_at, row.outcome))
+    return IssueCaptures(last.last_captured_at, tuple(issues.values()))
 
 
 def state_of(
