@@ -190,3 +190,13 @@ def test_the_models_alone_are_in_the_group_given_to_an_asset_that_names_none() -
     }
 
     assert unnamed == set(dbt_models.keys)
+
+
+def test_the_capture_job_runs_the_issue_assets_alone_and_waits_for_no_flow() -> None:
+    capture = defs.resolve_job_def("ipo_capture")
+
+    assert capture.asset_layer.selected_asset_keys == {
+        AssetKey("ipo_issues"),
+        AssetKey("ipo_subscription"),
+    }
+    assert FLOW_TAG not in capture.tags

@@ -1,8 +1,10 @@
-"""The two flows a deployment runs: a history bootstrap and a daily sync.
+"""The jobs a deployment runs: two flows, a history bootstrap and a daily sync, and beside them the
+capture of public issues.
 
-Both run the market's assets over a range of days, given by Dagster's partition range tags, and
+Both flows run the market's assets over a range of days, given by Dagster's partition range tags, and
 carry the flow's name in a tag, by which a run of either is found and one flow is held to at a time.
-An asset of any other group belongs to neither.
+An asset of any other group belongs to neither. The capture carries no flow tag, so it never waits
+for a flow.
 """
 
 from datetime import date, timedelta
@@ -35,6 +37,15 @@ daily_sync = define_asset_job(
     selection=MARKET_ASSETS,
     tags={FLOW_TAG: SYNC},
     description="Brings an installation up to date over the days ending on a given day.",
+)
+
+# The time a capture was due, which a run started late still carries.
+CAPTURE_TIME_TAG = "bitemporal/capture-time"
+
+ipo_capture = define_asset_job(
+    "ipo_capture",
+    selection=AssetSelection.groups("ipo"),
+    description="Reads the public issues BSE lists and the books of those taking bids.",
 )
 
 
