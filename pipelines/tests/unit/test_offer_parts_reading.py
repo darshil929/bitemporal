@@ -87,24 +87,34 @@ def test_a_figure_that_only_touches_a_heading_is_not_taken_for_its_part() -> Non
     assert reading.fault == "the offer for sale states neither shares nor money: ''"
 
 
+FRESH_ISSUE_OF = """Fresh issue of up to
+9,000,000* Equity Shares
+of face value Rs. 10/- each,
+aggregating up to
+Rs. [-] million"""
+OFFER_OF = """Initial public offer of
+up to 9,000,000 equity
+shares of face value of
+Rs. 2 each
+(Equity Shares)
+aggregating up to
+Rs. [-] million (Offer)"""
+
+
 @pytest.mark.parametrize(
-    "cell",
+    ("fresh", "total"),
     [
-        (
-            "Fresh issue of up to\n9,000,000* Equity Shares\nof face value Rs. 10/- each,\n"
-            "aggregating up to\nRs. [-] lakhs"
-        ),
-        (
-            "Initial public offer of\nup to 9,000,000 equity\nshares of face value of\n"
-            "Rs. 2 each\n(Equity Shares)\naggregating up to\nRs. [-] million (Offer)"
-        ),
-        "9,000,000^ Equity Shares^",
+        (FRESH_ISSUE_OF, stated("9,000,000")),
+        (stated("9,000,000"), OFFER_OF),
+        ("9,000,000^ Equity Shares^", "9,000,000^ Equity Shares^"),
     ],
 )
-def test_the_sentence_of_an_offer_is_read_however_an_issuer_varies_it(cell: str) -> None:
-    reading = read_offer(offer(cell, "Not applicable", cell, "Fresh Issue"))
+def test_the_sentence_of_an_offer_is_read_however_an_issuer_varies_it(
+    fresh: str, total: str
+) -> None:
+    reading = read_offer(offer(fresh, "Not applicable", total, "Fresh Issue"))
 
-    assert printed(reading)["fresh_issue_shares"] == ("9,000,000", "equity shares")
+    assert [value.value for value in reading.values] == ["9,000,000", "Not applicable", "9,000,000"]
 
 
 @pytest.mark.parametrize("title", ["DETAILS OF THE ISSUE TO PUBLIC", "DETAILS OF THE PUBLIC OFFER"])
