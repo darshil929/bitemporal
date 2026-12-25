@@ -164,6 +164,44 @@ def test_the_symbol_and_the_last_day_read_most_recently_are_followed(
     assert link_listings(schema, NOW).linked == [issue]
 
 
+def hold_prices(connection: psycopg.Connection, venue: str, days: int) -> None:
+    """Prices held to a number of days after bidding closed on 15 December."""
+    day = date(2026, 12, 15) + timedelta(days=days)
+    connection.execute(
+        "insert into trading_day (venue, trade_date, as_of_date, is_complete, bars,"
+        " divergent_instruments) values (%s, %s, %s, true, 1, 0)",
+        (venue, day, day),
+    )
+
+
+@pytest.mark.parametrize(("days", "named"), [(13, 1), (14, 2), (60, 2), (61, 0)])
+def test_an_issue_not_linked_is_named_until_two_months_after_it_closed(
+    schema: psycopg.Connection, days: int, named: int
+) -> None:
+    """One is not certain, and one has not listed, which is named once two weeks have passed. The
+    days are counted to the last prices held for BSE, which stand still while no sync runs."""
+    add_issue(schema, "8901", symbol=None)
+    add_issue(schema)
+    list_instrument(schema, ATOMBERG, "BSE")
+    list_instrument(schema, RELIANCE, "NSE")
+    hold_prices(schema, "NSE", 30)
+    assert len(link_listings(schema, NOW).unlinked) == 1
+
+    hold_prices(schema, "BSE", days)
+
+    assert len(link_listings(schema, NOW).unlinked) == named
+
+
+def test_an_issue_is_linked_however_late_its_listing_is_read(schema: psycopg.Connection) -> None:
+    issue = add_issue(schema)
+    hold_prices(schema, "BSE", 90)
+    assert link_listings(schema, NOW).linked == []
+
+    list_instrument(schema, ATOMBERG, "BSE")
+
+    assert link_listings(schema, NOW).linked == [issue]
+
+
 def test_two_runs_at_once_link_an_issue_once(schema: psycopg.Connection, postgres_dsn: str) -> None:
     issue = add_issue(schema)
     list_instrument(schema, ATOMBERG, "BSE")
