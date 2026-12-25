@@ -121,6 +121,9 @@ IPO_CATEGORIES = (
     "total",
 )
 IPO_CAPTURE_OUTCOMES = ("stored", "unchanged", "failed", "missed")
+# A draft and a red herring prospectus come before bidding, the prospectus after it.
+OFFER_DOCUMENT_KINDS = ("drhp", "rhp", "prospectus", "basis_of_allotment")
+DOCUMENT_READERS = ("rule", "model")
 # A company's registration: listed or not, industry, state, year, type and number.
 CIN_PATTERN = "^[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$"
 # A fact is dated no later than the day in India it was read.
@@ -1168,4 +1171,71 @@ class IpoCaptureRun(Base):
         CheckConstraint("(outcome = 'missed') = (ran_at is null)", name="missed_never_ran"),
         CheckConstraint("ran_at >= scheduled_at", name="ran_when_due"),
         CheckConstraint("outcome <> 'failed' or detail is not null", name="failure_has_detail"),
+    )
+
+
+class IpoDocument(Base):
+    """An offer document of an issue, held once whichever rows of a source list it.
+
+    It is known from the day it was published, where the source states that, and otherwise from the
+    day it was read.
+    """
+
+    __tablename__ = "ipo_document"
+
+    document_id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    issue_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("ipo_issue.issue_id"), index=True)
+    kind: Mapped[str] = mapped_column(Text)
+    # The date printed on the document.
+    document_date: Mapped[date | None] = mapped_column(Date)
+    # When the source published the file, which older files do not state.
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    as_of_date: Mapped[date] = mapped_column(Date)
+    source_id: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    pages: Mapped[int] = mapped_column(Integer)
+    # Whether its pages carry text. A scanned document's do not.
+    is_readable: Mapped[bool] = mapped_column(Boolean)
+
+    __table_args__ = (
+        CheckConstraint(_in_list("kind", OFFER_DOCUMENT_KINDS), name="kind"),
+        CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256"),
+        CheckConstraint("pages > 0", name="pages"),
+        CheckConstraint(KNOWN_ONCE_READ, name="known_once_read"),
+        CheckConstraint("published_at <= observed_at", name="read_once_published"),
+    )
+
+
+class IpoDocumentFact(Base):
+    """A value read from an offer document, as printed there, with its page and the words it was
+    read from. It is known from the day its document is. A later version of a reader writes its own
+    values beside the first."""
+
+    __tablename__ = "ipo_document_fact"
+
+    document_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("ipo_document.document_id"), primary_key=True
+    )
+    field: Mapped[str] = mapped_column(Text, primary_key=True)
+    # Which of several the value is, such as a year or one of the issue's objects.
+    item: Mapped[str] = mapped_column(Text, primary_key=True, server_default="")
+    reader_version: Mapped[str] = mapped_column(Text, primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+    unit: Mapped[str | None] = mapped_column(Text)
+    page: Mapped[int] = mapped_column(Integer)
+    quote: Mapped[str] = mapped_column(Text)
+    read_by: Mapped[str] = mapped_column(Text)
+    as_of_date: Mapped[date] = mapped_column(Date)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("field <> '' and reader_version <> ''", name="field"),
+        CheckConstraint("value <> '' and unit <> ''", name="value"),
+        CheckConstraint("page > 0", name="page"),
+        CheckConstraint("btrim(quote) <> ''", name="quote"),
+        CheckConstraint(_in_list("read_by", DOCUMENT_READERS), name="read_by"),
+        CheckConstraint(
+            "as_of_date <= (read_at at time zone 'Asia/Kolkata')::date", name="known_once_read"
+        ),
     )
