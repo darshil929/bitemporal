@@ -15,6 +15,8 @@ from decimal import Decimal
 from pdfplumber.page import Page
 from pydantic import BaseModel
 
+from pipelines.document_tables import Cell, Column, column_of, tables_of
+
 TABLE_TITLE = re.compile(
     r"details of (?:the )?(?:public )?(?:offer|issue)\b(?! for sale)", re.IGNORECASE
 )
@@ -30,8 +32,6 @@ HEADINGS = {
 PARTS = ("fresh_issue", "offer_for_sale")
 # Each of two parts and their total is rounded to two decimals.
 ROUNDED = Decimal("0.02")
-# Two cells stand in one column where they share more than this part of the narrower of the two.
-OVERLAP = 0.5
 
 FIGURES_BEGIN = re.compile(r"equity shares|not applicable", re.IGNORECASE)
 FIGURE = re.compile(r"[0-9]|\bnil\b|not applicable", re.IGNORECASE)
@@ -100,25 +100,6 @@ class UntrustedTable(Exception):
     """A table whose figures can be read in more than one way, or contradict each other."""
 
 
-type Cell = tuple[tuple[float, float, float, float], str]
-
-
-@dataclass(frozen=True)
-class Column:
-    """Words of a table with the left and right edge they stand between."""
-
-    left: float
-    right: float
-    text: str
-
-    def shared_with(self, other: "Column") -> float:
-        return min(self.right, other.right) - max(self.left, other.left)
-
-    def holds(self, other: "Column") -> bool:
-        narrower = min(self.right - self.left, other.right - other.left)
-        return self.shared_with(other) > OVERLAP * narrower
-
-
 @dataclass(frozen=True)
 class Part:
     """One part of an offer, or its total, as its cell states it."""
@@ -135,7 +116,7 @@ class Part:
 
 def read_parts(page: Page) -> tuple[PrintedValue, ...] | None:
     """The figures of the offer's table, or None where the page has none."""
-    for rows in _tables(page):
+    for rows in tables_of(page):
         title = next(
             (at for at, row in enumerate(rows) if any(TABLE_TITLE.search(text) for _, text in row)),
             None,
@@ -163,29 +144,6 @@ def read_parts(page: Page) -> tuple[PrintedValue, ...] | None:
     return None
 
 
-def _words(text: str | None) -> str:
-    return " ".join((text or "").split())
-
-
-def _tables(page: Page) -> Iterator[list[list[Cell]]]:
-    """Each table of a page as rows of the cells that hold words."""
-    for table in page.find_tables():
-        yield [
-            [
-                (box, _words(text))
-                for box, text in zip(row.cells, texts, strict=False)
-                if box is not None and _words(text)
-            ]
-            for row, texts in zip(table.rows, table.extract(), strict=True)
-        ]
-
-
-def _column_of(cell: Column, columns: Sequence[Column]) -> Column | None:
-    """The column a cell stands in, or none where it lies mostly outside every one."""
-    column = max(columns, key=cell.shared_with, default=None)
-    return column if column is not None and column.holds(cell) else None
-
-
 def _names(column: Column | None) -> list[str]:
     """The parts a heading can name, one where it is clear."""
     return [name for name, fits in HEADINGS.items() if column and fits.search(column.text)]
@@ -193,7 +151,7 @@ def _names(column: Column | None) -> list[str]:
 
 def _add_heading(columns: list[Column], added: Column) -> None:
     """Join a line of a heading to the lines above it, since one can stand in several rows."""
-    column = _column_of(added, columns)
+    column = column_of(added, columns)
     if column is None:
         columns.append(added)
         return
@@ -205,7 +163,7 @@ def _under_headings(row: Sequence[Cell], columns: Sequence[Column]) -> dict[str,
     """The words of the one cell under each heading."""
     held: dict[str, str] = {}
     for (left, _, right, _), text in row:
-        column = _column_of(Column(left, right, text), columns)
+        column = column_of(Column(left, right, text), columns)
         names = _names(column)
         if len(names) > 1:
             raise UntrustedTable(f"one heading names two parts: {column.text if column else ''!r}")
