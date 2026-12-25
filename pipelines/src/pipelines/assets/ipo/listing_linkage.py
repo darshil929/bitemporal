@@ -1,8 +1,8 @@
 """The issues that have listed, linked to their instruments.
 
 The listings are those the last sync derived, so an issue is linked by the first capture run after
-the sync that read its first day. A link that is not certain fails a check that stops nothing, and
-is left out.
+the sync that read its first day. An issue whose link is not certain, or that has not listed two
+weeks after it closed, fails a check that stops nothing.
 """
 
 from dagster import (

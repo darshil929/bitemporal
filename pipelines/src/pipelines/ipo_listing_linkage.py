@@ -15,18 +15,28 @@ import psycopg
 
 from pipelines.ipo_issue_matching import HOLD_ISSUES
 from pipelines.resources import BHAVCOPY_SOURCES
+from pipelines.sources.bse import public_issues
 
 SYMBOL_VENUE = "BSE"
 # An issue lists three working days after bidding closes. A delayed listing takes longer.
 LISTS_WITHIN = timedelta(days=30)
+# How many days before the last day of BSE's prices held an issue with no listing closed to be named,
+# and the most any issue not linked did.
+UNLISTED_FROM = 14
+NAMED_UNTIL = 60
 
-# The issues not yet linked, by the symbol and the terms last read.
+# The issues not yet linked, by the symbol and the terms last read, with the days from the close of
+# bidding to the last day of prices held.
 UNLINKED = """
-select issue.issue_id, symbol.value, terms.closes_on
+select
+    issue.issue_id,
+    symbol.value,
+    terms.closes_on,
+    (select max(trade_date) from trading_day where venue = %(venue)s) - terms.closes_on
 from ipo_issue as issue
 inner join lateral (
     select closes_on from ipo_terms
-    where issue_id = issue.issue_id and closes_on is not null
+    where issue_id = issue.issue_id and source_id = %(source_id)s
     order by observed_at desc
     limit 1
 ) as terms on true
@@ -84,7 +94,7 @@ class Listed:
 
 @dataclass(frozen=True)
 class Linkage:
-    """The issues linked by one run, and why each that found a listing was not."""
+    """The issues linked by one run, and why each that closed lately was not."""
 
     linked: Sequence[int]
     unlinked: Sequence[str]
@@ -104,8 +114,10 @@ def link_listings(connection: psycopg.Connection, observed_at: datetime) -> Link
     """Link each issue whose instrument has listed at BSE, dated the first day it traded there."""
     connection.execute(HOLD_ISSUES)
     found: dict[int, Listed] = {}
-    issues = connection.execute(UNLINKED).fetchall()
-    for issue_id, symbol, closes_on in issues:
+    issues = connection.execute(
+        UNLINKED, {"venue": SYMBOL_VENUE, "source_id": public_issues.SOURCE_ID}
+    ).fetchall()
+    for issue_id, symbol, closes_on, _ in issues:
         listing = find_listing(connection, symbol, closes_on)
         if listing is not None:
             found[issue_id] = listing
@@ -114,14 +126,21 @@ def link_listings(connection: psycopg.Connection, observed_at: datetime) -> Link
     claims.update(isin for listing in found.values() for isin in listing.isins)
     source_id = BHAVCOPY_SOURCES[SYMBOL_VENUE]
     linked, unlinked = [], []
-    for issue_id, symbol, _ in issues:
+    for issue_id, symbol, _, days in issues:
         listing = found.get(issue_id)
         if listing is None:
+            if days is not None and UNLISTED_FROM <= days <= NAMED_UNTIL:
+                sought = f"as {symbol}" if symbol else "under a symbol not known"
+                unlinked.append(
+                    f"issue {issue_id}: no listing at BSE {sought} found within"
+                    f" {LISTS_WITHIN.days} days of its close"
+                )
             continue
         isin, *others = sorted(listing.isins)
         if others or claims[isin] > 1:
-            leads = ", ".join([isin, *others]) if others else f"{isin}, as another issue does"
-            unlinked.append(f"issue {issue_id}: {symbol} leads to {leads}")
+            if days is None or days <= NAMED_UNTIL:
+                leads = ", ".join([isin, *others]) if others else f"{isin}, as another issue does"
+                unlinked.append(f"issue {issue_id}: {symbol} leads to {leads}")
             continue
         day = listing.listed_on
         connection.execute(ADD_ISIN, (issue_id, isin, observed_at, day, source_id))
