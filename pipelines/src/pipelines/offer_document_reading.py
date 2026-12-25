@@ -1,5 +1,5 @@
-"""What an offer document states of itself: whether it can be read, its company's registration and
-the words of its first pages.
+"""What an offer document states of itself: whether it can be read, its company's registration, the
+words of its first pages, and how the offer divides.
 
     python -m pipelines.offer_document_reading < document.pdf
 
@@ -18,14 +18,18 @@ import pdfplumber
 from pdfplumber.page import Page
 from pydantic import BaseModel
 
+from pipelines.offer_parts_reading import PrintedValue, UntrustedTable, read_parts
 from pipelines.sources.errors import SchemaDrift
+
+# Raised with any change to what is read or how, so the values of each stand apart.
+READER_VERSION = "1"
 
 # A prospectus of 600 pages takes about two seconds.
 READ_WITHIN_SECONDS = 60.0
 # Told not to look for modules in the folder it is started in.
 COMMAND = [sys.executable, "-P", "-m", "pipelines.offer_document_reading"]
 
-# The registration follows the company's name.
+# The registration and the offer's table follow the company's name.
 FIRST_PAGES = 3
 # A page of prose holds thousands of characters, and one that was scanned next to none.
 READABLE_CHARACTERS = 200
@@ -42,12 +46,15 @@ class NoPages(SchemaDrift):
 
 
 class OfferReading(BaseModel, frozen=True):
-    """What was read of one document. A scanned one is not readable, and states nothing."""
+    """What was read of one document, and why the offer's parts were not. A scanned one is not
+    readable, and states nothing."""
 
     pages: int
     is_readable: bool
     registration: str | None = None
     opening: str = ""
+    values: tuple[PrintedValue, ...] = ()
+    fault: str | None = None
 
 
 def read_apart(payload: bytes) -> OfferReading:
@@ -82,16 +89,31 @@ def read_offer(payload: bytes) -> OfferReading:
         if not count:
             raise NoPages("offer document holds no page")
         if not _is_readable(document.pages):
-            return OfferReading(pages=count, is_readable=False)
-        registration = None
-        opening = ""
+            return OfferReading(pages=count, is_readable=False, fault="its pages hold no text")
+        registration, opening = None, ""
+        values: tuple[PrintedValue, ...] | None = None
+        fault = None
         for page in document.pages[:FIRST_PAGES]:
             words = page.extract_text() or ""
-            page.close()
             opening += f"{words}\n"
             if registration is None and (stated := REGISTRATION.search(words)):
                 registration = stated[1]
-    return OfferReading(pages=count, is_readable=True, registration=registration, opening=opening)
+            if values is None and fault is None:
+                try:
+                    values = read_parts(page)
+                except UntrustedTable as refusal:
+                    fault = str(refusal)
+            page.close()
+    if values is None and fault is None:
+        fault = "no table of the offer was found"
+    return OfferReading(
+        pages=count,
+        is_readable=True,
+        registration=registration,
+        opening=opening,
+        values=values or (),
+        fault=fault,
+    )
 
 
 def _is_readable(pages: Sequence[Page]) -> bool:
