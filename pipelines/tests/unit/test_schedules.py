@@ -64,3 +64,11 @@ def test_a_capture_carries_the_time_it_was_due() -> None:
 
     assert isinstance(request, RunRequest)
     assert request.tags == {CAPTURE_TIME_TAG: "2026-12-28T11:00:00+05:30"}
+
+
+def test_documents_are_read_each_morning_in_india_and_the_schedule_starts_stopped() -> None:
+    scheduled = defs.resolve_schedule_def("offer_document_schedule")
+
+    assert (scheduled.job_name, scheduled.cron_schedule) == ("offer_document_reading", "0 9 * * *")
+    assert scheduled.execution_timezone == "Asia/Kolkata"
+    assert scheduled.default_status == DefaultScheduleStatus.STOPPED

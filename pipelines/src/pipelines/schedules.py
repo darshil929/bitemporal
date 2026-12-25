@@ -1,9 +1,10 @@
-"""When the daily sync and the capture of public issues run. Each schedule is stopped until a
-deployment starts it.
+"""When the daily sync, the capture of public issues and the reading of their documents run. Each
+schedule is stopped until a deployment starts it.
 
 The sync runs each evening once both venues have published, and each morning. Both runs read the
 seven days ending that day in India, so a file published after the evening run is read the next
-morning. The capture runs four times each weekday.
+morning. The capture runs four times each weekday. Documents are read each morning, since most are
+published in the evening, some days before bidding opens.
 """
 
 from dagster import (
@@ -21,6 +22,7 @@ from pipelines.jobs import (
     RANGE_START,
     daily_sync,
     ipo_capture,
+    offer_document_reading,
     sync_window,
 )
 
@@ -50,3 +52,14 @@ def daily_sync_schedule(context: ScheduleEvaluationContext) -> RunRequest:
 def ipo_capture_schedule(context: ScheduleEvaluationContext) -> RunRequest:
     due = context.scheduled_execution_time.astimezone(VENUE_TIME)
     return RunRequest(tags={CAPTURE_TIME_TAG: due.isoformat()})
+
+
+@schedule(
+    job=offer_document_reading,
+    cron_schedule="0 9 * * *",
+    execution_timezone=VENUE_TIME.key,
+    default_status=DefaultScheduleStatus.STOPPED,
+    description="The offer documents of public issues at 09:00 in India.",
+)
+def offer_document_schedule() -> RunRequest:
+    return RunRequest()
