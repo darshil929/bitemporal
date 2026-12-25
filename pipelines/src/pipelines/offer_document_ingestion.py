@@ -13,9 +13,11 @@ import psycopg
 from pipelines.india_clock import INDIA
 from pipelines.offer_document_matching import FollowedIssue
 from pipelines.offer_document_reading import READER_VERSION, OfferReading
+from pipelines.offer_parts_reading import PrintedValue
 from pipelines.sources.bse.offer_documents import SOURCE_ID, OfferDocument, company_key
 
-# A document with no value of this reader is read again, so what is wrong with it is named each day.
+# A document this reader has not read the offer's parts of is read again, so what is wrong with it is
+# named each day.
 READ = """
 select document.issue_id, document.published_at
 from ipo_document as document
@@ -23,7 +25,10 @@ where
     document.source_id = %s
     and exists (
         select from ipo_document_fact as fact
-        where fact.document_id = document.document_id and fact.reader_version = %s
+        where
+            fact.document_id = document.document_id
+            and fact.reader_version = %s
+            and fact.field ~ '^(fresh_issue|offer_for_sale)_'
     )
 """
 HELD_BY = "select document_id, issue_id from ipo_document where sha256 = %s"
@@ -41,8 +46,8 @@ returning document_id
 """
 ADD_VALUE = """
 insert into ipo_document_fact (
-    document_id, field, reader_version, value, unit, page, quote, read_by, as_of_date, read_at
-) values (%s, %s, %s, %s, %s, %s, %s, 'rule', %s, %s)
+    document_id, field, item, reader_version, value, unit, page, quote, as_of_date, read_at, read_by
+) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'rule')
 on conflict (document_id, field, item, reader_version) do nothing
 """
 
@@ -52,7 +57,7 @@ class RefusedDocument(Exception):
 
 
 def read_documents(connection: psycopg.Connection) -> set[tuple[int, datetime]]:
-    """The issue and the time of publication of each document this reader has read."""
+    """The issue and the time of publication of each document whose offer this reader has read."""
     return {(issue, at) for issue, at in connection.execute(READ, (SOURCE_ID, READER_VERSION))}
 
 
@@ -96,12 +101,18 @@ def store_document(
         cursor.executemany(
             ADD_VALUE,
             [
-                (held[0], read.field, READER_VERSION, read.value, read.unit, read.page, read.quote)
-                + (known_on, observed_at)
+                (held[0], read.field, read.item, READER_VERSION, read.value, read.unit, read.page)
+                + (read.quote, known_on, observed_at)
                 for read in reading.values
+                if not _is_of_its_own(read, issue)
             ],
         )
     return added is not None
+
+
+def _is_of_its_own(read: PrintedValue, issue: FollowedIssue) -> bool:
+    """Whether a value read as a peer's is that of the company itself, which stands among them."""
+    return read.field.startswith("peer_") and company_key(read.item) == company_key(issue.name)
 
 
 def _names(opening: str, company: str) -> bool:

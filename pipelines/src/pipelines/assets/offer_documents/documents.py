@@ -61,14 +61,13 @@ def ingest_documents(
             if (issue.issue_id, published_at) in read:
                 continue
             try:
-                is_new, fault = _ingest(database, adapter, issue, document)
+                is_new, unread = _ingest(database, adapter, issue, document)
             except (SourceError, RefusedDocument) as refusal:
-                is_new, fault = False, str(refusal)
+                is_new, unread = False, [str(refusal)]
             except (psycopg.IntegrityError, psycopg.DataError) as refusal:
-                is_new, fault = False, f"breaks {refusal.diag.constraint_name}"
+                is_new, unread = False, [f"breaks {refusal.diag.constraint_name}"]
             added += is_new
-            if fault is not None:
-                faults.append(f"{issue.name}, {document.kind}: {fault}")
+            faults += (f"{issue.name}, {document.kind}: {fault}" for fault in unread)
 
     for fault in faults:
         context.log.warning("offer document not read in full", extra={"detail": fault})
@@ -84,7 +83,7 @@ def ingest_documents(
 
 def _ingest(
     database: Database, adapter: BseOfferDocuments, issue: FollowedIssue, document: OfferDocument
-) -> tuple[bool, str | None]:
+) -> tuple[bool, list[str]]:
     """Whether a document is new, and what of it could not be read."""
     payload = adapter.fetch_file(document)
     try:
@@ -95,7 +94,7 @@ def _ingest(
     # The transaction is given up where the document is refused.
     with database.connect() as connection:
         is_new = store_document(connection, issue, document, payload, reading, india_clock.now())
-    return is_new, reading.fault
+    return is_new, [fault for fault in (reading.fault, *reading.basis_faults) if fault is not None]
 
 
 @asset(

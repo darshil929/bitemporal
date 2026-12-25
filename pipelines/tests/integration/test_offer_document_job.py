@@ -12,6 +12,7 @@ from fixtures.database import PointedDatabase
 from fixtures.offer_issue import CLOSES, OPENS, READ_AT
 from fixtures.offer_table import HEADINGS, IDENTITY, TITLE, WIDTHS, stated
 from fixtures.pdf import pdf, prose, ruled
+from fixtures.price_basis import PEERS, price_basis
 from pipelines import india_clock
 from pipelines.assets.offer_documents import documents
 from pipelines.assets.offer_documents.documents import ingest_documents
@@ -24,6 +25,7 @@ from pipelines.sources.errors import SourceUnavailable
 from pipelines.sources.registry import SourceDefinition
 
 COMPANIES = ("Oswal Cables", "Transline Technologies")
+CONTRADICTING = (*PEERS[:-1], (PEERS[-1][0], "102.56", "14.98", "6.30", "6.25"))
 SOLD = ("Offer for Sale", "Nil", stated("16,191,500"), stated("16,191,500"), "")
 
 
@@ -63,7 +65,8 @@ class DrawnDocuments(OfferDocuments):
                 return b"%PDF-1.7 cut short"
             name = "Another Company" if kind == "another company" else document.company
             table = b"" if kind == "no table" else ruled((TITLE, HEADINGS, SOLD), WIDTHS)
-            return pdf(prose(name, IDENTITY, document.kind) + table)
+            basis = price_basis(CONTRADICTING if kind == "contradicting peer" else PEERS)
+            return pdf(prose(name, IDENTITY, document.kind) + table, basis)
 
         adapter.fetch_list = fetch_list  # type: ignore[method-assign]
         adapter.fetch_file = fetch_file  # type: ignore[method-assign]
@@ -112,11 +115,43 @@ def test_the_documents_of_every_issue_are_read_and_stored_once(database: Pointed
 
     assert (counts["issues"], counts["added"], again["added"]) == (2, 2, 0)
     assert check.passed and still.passed
-    assert rows(database, "select distinct field, value from ipo_document_fact order by 1") == [
+    offered = "select distinct field, value from ipo_document_fact where item = '' order by 1"
+    assert rows(database, offered) == [
         ("fresh_issue_shares", "Nil"),
         ("offer_for_sale_shares", "16,191,500"),
         ("total_shares", "16,191,500"),
     ]
+
+
+def test_the_basis_of_the_price_is_stored_by_year_and_by_peer(database: PointedDatabase) -> None:
+    read(database)
+
+    basis = """
+        select distinct item, field, value, unit, page from ipo_document_fact
+        where item in ('2026-03-31', 'Allied Digital Services Ltd') order by 1, 2
+    """
+    assert rows(database, basis) == [
+        ("2026-03-31", "basic_eps", "7.84", "₹", 2),
+        ("2026-03-31", "diluted_eps", "7.84", "₹", 2),
+        ("Allied Digital Services Ltd", "peer_basic_eps", "6.30", "₹", 2),
+        ("Allied Digital Services Ltd", "peer_diluted_eps", "6.25", "₹", 2),
+        ("Allied Digital Services Ltd", "peer_price", "102.56", "₹", 2),
+        ("Allied Digital Services Ltd", "peer_price_to_earnings", "16.41", None, 2),
+    ]
+
+
+def test_a_peer_not_read_is_named_the_day_its_document_is(database: PointedDatabase) -> None:
+    """What a prospectus contradicts itself in is not mended by reading it again."""
+    named = (
+        "Oswal Cables Limited, rhp: peer Allied Digital Services Ltd: "
+        "its price over its earnings does not make the ratio printed: 14.98"
+    )
+
+    counts, check = read(database, first="contradicting peer")
+    assert (counts["added"], faults(check)) == (2, [named])
+    held = "select count(*) from ipo_document_fact where item = 'Allied Digital Services Ltd'"
+    assert rows(database, held) == [(4,)]
+    assert read(database, first="contradicting peer")[1].passed
 
 
 @pytest.mark.parametrize(

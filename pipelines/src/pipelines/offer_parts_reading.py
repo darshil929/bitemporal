@@ -87,9 +87,11 @@ SPANNING = 0.9
 
 
 class PrintedValue(BaseModel, frozen=True):
-    """A value as a document prints it, with its page and the words it stands in."""
+    """A value as a document prints it, with its page and the words it stands in. The item is what a
+    field with several is of, such as a year."""
 
     field: str
+    item: str = ""
     value: str
     unit: str | None
     page: int

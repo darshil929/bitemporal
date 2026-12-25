@@ -121,6 +121,7 @@ def test_a_file_held_for_another_issue_of_the_company_is_refused(
 def test_a_document_is_read_again_by_a_later_reader_and_where_nothing_was_read(
     schema: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(offer_document_ingestion, "READER_VERSION", "1")
     issue = add_issue(schema)
     unread = reading().model_copy(update={"values": ()})
     store_document(schema, issue, listed(), b"%PDF", unread, READ_AT)
@@ -134,6 +135,29 @@ def test_a_document_is_read_again_by_a_later_reader_and_where_nothing_was_read(
     versions = "select reader_version from ipo_document_fact order by 1"
     assert schema.execute(versions).fetchall() == [("1",), ("2",)]
     assert read_documents(schema) == {(issue.issue_id, PUBLISHED)}
+
+
+def test_a_document_read_before_its_price_basis_was_is_read_again(
+    schema: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    issue = add_issue(schema)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(offer_document_ingestion, "READER_VERSION", "1")
+        store_document(schema, issue, listed(), b"%PDF", reading(), READ_AT)
+
+    assert read_documents(schema) == set()
+
+
+def test_the_company_itself_is_not_stored_as_its_peer(schema: psycopg.Connection) -> None:
+    peers = [
+        PrintedValue(field="peer_price", item=name, value="90.00", unit="₹", page=9, quote=name)
+        for name in ("Transline Technologies Ltd", "Nelco Limited")
+    ]
+    read = reading().model_copy(update={"values": (SOLD, *peers)})
+    store_document(schema, add_issue(schema), listed(), b"%PDF", read, READ_AT)
+
+    held = schema.execute("select item from ipo_document_fact where field = 'peer_price'")
+    assert held.fetchall() == [("Nelco Limited",)]
 
 
 def test_a_company_is_named_however_its_page_writes_an_ampersand(
