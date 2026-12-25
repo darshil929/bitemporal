@@ -13,6 +13,8 @@ from pipelines.sources.bse.corporate_actions import BseCorporateActions
 from pipelines.sources.bse.delivery import BseDelivery
 from pipelines.sources.bse.ipo_subscription import SOURCE_ID as ISSUE_BOOK_SOURCE
 from pipelines.sources.bse.ipo_subscription import BseIpoSubscription
+from pipelines.sources.bse.offer_documents import SOURCE_ID as OFFER_DOCUMENT_SOURCE
+from pipelines.sources.bse.offer_documents import BseOfferDocuments
 from pipelines.sources.bse.public_issues import SOURCE_ID as PUBLIC_ISSUE_SOURCE
 from pipelines.sources.bse.public_issues import BsePublicIssues
 from pipelines.sources.bse.scrip_list import BseScripList
@@ -208,3 +210,20 @@ class IssueBooks(ConfigurableResource[None]):
             throttle,
         )
         return BseIpoSubscription(client, DiskCache(settings.source_cache_dir), definition.base_url)
+
+
+class OfferDocuments(ConfigurableResource[None]):
+    """BSE's offer documents, throttled at the rate their registry entry states."""
+
+    def definition(self) -> SourceDefinition:
+        return next(item for item in load_definitions() if item.source_id == OFFER_DOCUMENT_SOURCE)
+
+    def adapter(self) -> BseOfferDocuments:
+        definition = self.definition()
+        client = ThrottledClient(
+            definition.source_id,
+            httpx.Client(follow_redirects=True),
+            Throttle(1 / definition.requests_per_second),
+        )
+        cache = DiskCache(SourceSettings().source_cache_dir)
+        return BseOfferDocuments(client, cache, definition.base_url)

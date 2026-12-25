@@ -20,6 +20,7 @@ from pipelines.resources import (
     IssueBooks,
     NseActions,
     NseLists,
+    OfferDocuments,
     PublicIssues,
     ScripLists,
 )
@@ -41,6 +42,7 @@ defs = Definitions(
         "nse_lists": NseLists(),
         "public_issues": PublicIssues(),
         "issue_books": IssueBooks(),
+        "offer_documents": OfferDocuments(),
         "dbt": DbtCliResource(project_dir=dbt_project),
     },
 )

@@ -19,7 +19,10 @@ INGESTION = ("bse_bhavcopy", "nse_bhavcopy", "bse_delivery", "nse_delivery")
 def market_assets() -> set[AssetKey]:
     """Every asset but those of the jobs that run beside the flows."""
     graph = defs.resolve_asset_graph()
-    return {key for key in graph.materializable_asset_keys if graph.get(key).group_name != "ipo"}
+    beside = {"ipo", "offer_documents"}
+    return {
+        key for key in graph.materializable_asset_keys if graph.get(key).group_name not in beside
+    }
 
 
 def test_definitions_loads() -> None:
