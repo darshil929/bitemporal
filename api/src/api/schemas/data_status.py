@@ -98,11 +98,13 @@ class IssueCapturesResponse(BaseModel):
 
 
 class DataStatusResponse(BaseModel):
-    """How current the market data is: `unknown` with no run recorded and none running; else the
-    first that applies: `failed` when the last run failed; `stale` when a weekday after the day the
-    pages show has ended without figures and its files were due by 07:30 India time the next
-    morning, a weekday both venues' price files answered not published excepted; `updating` while a
-    sync or history load waits or runs, however it was started; else `fresh`. The state is of the market data alone; `issue_captures` is
+    """How current the market data is, by the first state that applies: `updating` while a sync or
+    history load waits or runs, however it was started, unless the flows have given no sign of it
+    for five minutes, as when their daemon is stopped; `unknown` with no run recorded; `failed`
+    when the last run failed; `stale` when a weekday after the day the pages show has ended without
+    figures and its files were due by 07:30 India time the next morning, a weekday both venues'
+    price files answered not published excepted; else `fresh`. While it is updating, `last_run` and
+    `stale_since` still say what failed and which day has no figures. The state is of the market data alone; `issue_captures` is
     null until a capture of a public issue has been due."""
 
     model_config = ConfigDict(from_attributes=True)

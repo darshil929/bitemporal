@@ -485,7 +485,7 @@
         "type": "object"
       },
       "DataStatusResponse": {
-        "description": "How current the market data is: `unknown` with no run recorded and none running; else the\nfirst that applies: `failed` when the last run failed; `stale` when a weekday after the day the\npages show has ended without figures and its files were due by 07:30 India time the next\nmorning, a weekday both venues' price files answered not published excepted; `updating` while a\nsync or history load waits or runs, however it was started; else `fresh`. The state is of the market data alone; `issue_captures` is\nnull until a capture of a public issue has been due.",
+        "description": "How current the market data is, by the first state that applies: `updating` while a sync or\nhistory load waits or runs, however it was started, unless the flows have given no sign of it\nfor five minutes, as when their daemon is stopped; `unknown` with no run recorded; `failed`\nwhen the last run failed; `stale` when a weekday after the day the pages show has ended without\nfigures and its files were due by 07:30 India time the next morning, a weekday both venues'\nprice files answered not published excepted; else `fresh`. While it is updating, `last_run` and\n`stale_since` still say what failed and which day has no figures. The state is of the market data alone; `issue_captures` is\nnull until a capture of a public issue has been due.",
         "properties": {
           "days_never_asked": {
             "title": "Days Never Asked",

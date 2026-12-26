@@ -216,24 +216,30 @@ export function factRows(
   const lastSync = lastSyncRow(status, isAdmin);
   const running = runningRow(status);
   const neverAsked = isAdmin ? [neverAskedRow(status, stretches)] : [];
-  switch (status.state) {
-    case "stale":
-      return [
+  const missing = status.stale_since
+    ? [
         {
           label: "No figures for",
-          value: status.stale_since ? formatWeekday(status.stale_since) : "—",
+          value: formatWeekday(status.stale_since),
           detail: `Its morning sync time, ${FILES_DUE}, has passed`,
           flagged: true,
         },
-        ...venues,
-        lastSync,
-        running,
-        NEXT_SYNC,
-      ];
+      ]
+    : [];
+  switch (status.state) {
+    case "stale":
+      return [...missing, ...venues, lastSync, running, NEXT_SYNC];
     case "failed":
       return [lastSync, ...venues, running, ...neverAsked, NEXT_SYNC];
     case "updating":
-      return [...venues, running, lastSync, ...neverAsked, NEXT_SYNC];
+      return [
+        ...missing,
+        ...venues,
+        running,
+        lastSync,
+        ...neverAsked,
+        NEXT_SYNC,
+      ];
     case "unknown":
       return [...venues, lastSync, running, NEXT_SYNC];
     default:
@@ -243,33 +249,32 @@ export function factRows(
 
 export type BannerNotice = Readonly<{ text: string; linkLabel: string }>;
 
-/** Banner copy beside market figures when the last sync failed or figures are stale. */
+/** Banner copy beside market figures when the last sync failed or figures are stale, whether or not
+ * another sync runs now. */
 export function bannerNotice(status: DataStatus): BannerNotice | null {
-  if (status.state !== "failed" && status.state !== "stale") {
-    return null;
-  }
+  const { state, last_run: run, stale_since: missing } = status;
+  if (state === "unknown") return null;
   const lead = status.published_day
     ? `Figures are for ${formatDate(status.published_day)}.`
     : "No figures yet.";
-  if (status.state === "stale") {
-    const missing = status.stale_since
-      ? `${formatWeekday(status.stale_since)} has no figures, and its morning sync time has passed.`
-      : "The morning sync time has passed without new figures.";
-    return { text: `${lead} ${missing}`, linkLabel: "Open data status" };
+  if (run?.outcome === "failed") {
+    const syncDay = formatShortDateTime(run.ended_at).split(", ")[0];
+    const detail = failureText(run);
+    const reason = detail
+      ? `: ${detail.charAt(0).toLowerCase()}${detail.slice(1)}`
+      : "";
+    return {
+      text: `${lead} The sync of ${syncDay} failed${reason}.`,
+      linkLabel: "Open the run",
+    };
   }
-  const run = status.last_run;
-  if (!run) {
-    return { text: `${lead} The last sync failed.`, linkLabel: "Open the run" };
+  if (missing) {
+    return {
+      text: `${lead} ${formatWeekday(missing)} has no figures, and its morning sync time has passed.`,
+      linkLabel: "Open data status",
+    };
   }
-  const syncDay = formatShortDateTime(run.ended_at).split(", ")[0];
-  const detail = failureText(run);
-  const reason = detail
-    ? `: ${detail.charAt(0).toLowerCase()}${detail.slice(1)}`
-    : "";
-  return {
-    text: `${lead} The sync of ${syncDay} failed${reason}.`,
-    linkLabel: "Open the run",
-  };
+  return null;
 }
 
 /** The data status page's facts behind the day the pages show. */

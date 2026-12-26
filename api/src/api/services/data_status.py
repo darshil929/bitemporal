@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db.database import Database
-from api.services.flow_runs_under_way import run_under_way
+from api.services.flow_runs_under_way import SEEN_WITHIN, run_under_way
 from api.services.market_reads import read_marts
 from api.services.trading_days import PUBLISHED
 
@@ -44,10 +44,15 @@ LAST_RUN = text(
     " jsonb_array_length(warned_checks) as warned_checks"
     " from flow_run where outcome <> 'cancelled' order by started_at desc limit 1"
 )
-# The request waiting or running; the flows take one at a time.
+# The request waiting or running; the flows take one at a time. It is followed while the flows give a
+# sign: it was asked for or started just now, a run is marked, or a run of its own is recorded.
 ACTIVE_REQUEST = text(
     "select id, flow, first_day, last_day, status, cancel_requested_at is not null as is_cancelling,"
-    " requested_at, started_at, run_id from flow_request where status in ('requested', 'started')"
+    " requested_at, started_at, run_id, greatest(requested_at, started_at,"
+    " (select max(seen_at) from flow_run_under_way),"
+    " (select max(recorded_at) from flow_run where flow_run.request_id = flow_request.id))"
+    " > now() - cast(:seen_within as interval) as is_followed"
+    " from flow_request where status in ('requested', 'started')"
     " order by id desc limit 1"
 )
 # Runs of the bootstrap end on different days, the older years last.
@@ -114,7 +119,8 @@ class LastRun:
 class RunningSync:
     """The sync or history load waiting or running, however it was started: requested, running or
     cancelling, its days, and its stages with the time left. One started outside the application
-    has no request."""
+    has no request. One not followed has had no sign from the flows for minutes, as when the daemon
+    is stopped."""
 
     request_id: int | None
     run_id: str | None
@@ -128,6 +134,7 @@ class RunningSync:
     stages: tuple["Stage", ...]
     current_stage: str | None
     time_left: "Duration | None"
+    is_followed: bool
 
 
 @dataclass(frozen=True)
@@ -238,7 +245,7 @@ async def running_sync(transaction: AsyncSession) -> RunningSync | None:
     """The application's request waiting or running, else a run started outside it."""
     from api.services.flow_run_progress import resolve_progress, resolve_stages
 
-    active = (await transaction.execute(ACTIVE_REQUEST)).one_or_none()
+    active = (await transaction.execute(ACTIVE_REQUEST, {"seen_within": SEEN_WITHIN})).one_or_none()
     if active is not None:
         progress = await resolve_progress(transaction, active.id)
         return RunningSync(
@@ -254,6 +261,7 @@ async def running_sync(transaction: AsyncSession) -> RunningSync | None:
             stages=progress.stages if progress else (),
             current_stage=progress.current_stage if progress else None,
             time_left=progress.time_left if progress else None,
+            is_followed=active.is_followed,
         )
     run = await run_under_way(transaction)
     if run is None:
@@ -273,6 +281,7 @@ async def running_sync(transaction: AsyncSession) -> RunningSync | None:
         stages=stages,
         current_stage=current,
         time_left=time_left,
+        is_followed=True,
     )
 
 
@@ -293,12 +302,12 @@ async def issue_captures(transaction: AsyncSession, now: datetime) -> IssueCaptu
 def state_of(
     last_run: LastRun | None, stale_since: date | None, running: RunningSync | None
 ) -> State:
-    """Unknown with no run recorded and none running; else the first that applies: failed,
-    stale, updating, fresh."""
-    if last_run is None and running is None:
+    """The first that applies: updating while a sync is followed, unknown with no run recorded,
+    failed, stale, fresh."""
+    if running is not None and running.is_followed:
+        return "updating"
+    if last_run is None:
         return "unknown"
-    if last_run is not None and last_run.outcome == "failed":
+    if last_run.outcome == "failed":
         return "failed"
-    if stale_since is not None:
-        return "stale"
-    return "updating" if running is not None else "fresh"
+    return "stale" if stale_since is not None else "fresh"
