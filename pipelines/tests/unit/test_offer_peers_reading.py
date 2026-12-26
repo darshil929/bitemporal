@@ -208,17 +208,6 @@ def test_a_table_goes_on_over_a_page_without_its_headings() -> None:
     assert names(reading) == ["First Limited", "Second Limited", "Third Limited"]
 
 
-def test_another_table_on_the_next_page_is_not_taken_for_the_same() -> None:
-    other = pdf(
-        prose() + ruled((HEADINGS, BEGIN, FIRST), WIDTHS),
-        prose() + ruled((SECOND,), (90, 90, 90, 50, 60, 60, 60)),
-    )
-    with pdfplumber.open(io.BytesIO(other)) as opened:
-        reading = read_peers(opened.pages, [page.extract_text() for page in opened.pages])
-
-    assert names(reading) == ["First Limited"]
-
-
 def test_a_loss_first_on_the_next_page_is_not_taken_for_a_heading() -> None:
     assert names(read((HEADINGS, BEGIN, FIRST), (HEADINGS, LOSS, SECOND))) == [
         "First Limited",
@@ -273,16 +262,6 @@ def test_a_second_table_has_to_say_where_its_peers_begin(above: Table) -> None:
         pytest.raises(UntrustedPeers, match="does not say where"),
     ):
         read_peers(opened.pages, [page.extract_text() for page in opened.pages])
-
-
-def test_peers_abroad_are_refused_with_their_heading() -> None:
-    abroad = ("Global peers (figures in USD)", None, None, None, None, None, None)
-
-    reading = read((HEADINGS, BEGIN, FIRST, abroad, SECOND))
-    assert names(reading) == ["First Limited"]
-    assert reading.refused == [
-        ("Second Limited", "it stands under 'Global peers (figures in USD)'")
-    ]
 
 
 @pytest.mark.parametrize(
@@ -353,3 +332,117 @@ def test_a_statement_beside_a_table_of_peers_is_not_taken_for_one(heading: str) 
 
     with pytest.raises(UntrustedPeers, match="headings of the peers' table are not known"):
         read(rows, words=words)
+
+
+@pytest.mark.parametrize(
+    "heading", ["Global peers (figures in USD)", "Overseas companies (in USD)", "International"]
+)
+def test_rows_under_another_heading_are_refused_with_it(heading: str) -> None:
+    """On its own page, and on the next."""
+    abroad = (heading, None, None, None, None, None, None)
+
+    reading = read((HEADINGS, BEGIN, FIRST, abroad, SECOND), (HEADINGS, LOSS))
+    assert names(reading) == ["First Limited"]
+    assert reading.refused == [
+        (heading, "it stands across the table"),
+        ("Second Limited", f"it stands under {heading!r}"),
+        ("Third Limited", f"it stands under {heading!r}"),
+    ]
+
+
+def test_a_peer_above_the_row_they_begin_with_is_named() -> None:
+    direct = ("Direct competitors", None, None, None, None, None, None)
+
+    reading = read((HEADINGS, ISSUER, direct, SECOND, BEGIN, FIRST))
+    assert names(reading) == ["First Limited"]
+    assert reading.refused == [("Second Limited", "it stands above the peers")]
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        ("First Limited", "10", "1,100", "22", "50", "50", "300"),
+        ("First Limited", "10", "877", "NA", "(4)", "(4)", "138"),
+        ("First Limited", "NA", "NA", "NA", "NA", "NA", "NA"),
+    ],
+)
+def test_the_first_row_of_a_page_is_not_taken_for_a_heading(first: Sequence[str]) -> None:
+    reading = read((HEADINGS, BEGIN, SECOND), (HEADINGS, first))
+
+    assert names(reading) + [name for name, _ in reading.refused] == [
+        "Second Limited",
+        "First Limited",
+    ]
+
+
+def test_the_rest_of_a_name_beside_a_word_refuses_its_neighbours() -> None:
+    headings = (HEADINGS[0], "Standalone or consolidated", *HEADINGS[2:])
+    rest = ("Infrastructure Limited", "dated", "", "", "", "", "")
+
+    reading = read((headings, BEGIN, FIRST), (headings, rest, SECOND))
+    assert names(reading) == []
+    assert len(reading.refused) == 3
+
+
+def test_the_rest_of_a_name_alone_on_a_page_refuses_the_row_before() -> None:
+    reading = read((HEADINGS, BEGIN, SECOND, FIRST), (("Infrastructure Limited", *[""] * 6),))
+
+    assert names(reading) == ["Second Limited"]
+
+
+def test_a_table_that_can_hold_the_rest_of_the_peers_is_named() -> None:
+    """Its columns are not those of the headings on the page before."""
+    document = pdf(
+        prose() + ruled((HEADINGS, BEGIN, FIRST), WIDTHS),
+        prose() + ruled((SECOND,), (90, 90, 90, 50, 60, 60, 60)),
+        prose() + ruled((SECOND,), (90, 90, 90, 50, 60, 60, 60)),
+    )
+    with pdfplumber.open(io.BytesIO(document)) as opened:
+        reading = read_peers(opened.pages, [page.extract_text() for page in opened.pages])
+
+    assert names(reading) == ["First Limited"]
+    assert reading.refused == [
+        ("a table on page 2", "it can hold more peers and is not read"),
+    ]
+
+
+def test_a_table_of_four_columns_goes_on_without_its_headings() -> None:
+    def joined(row: Sequence[str | None]) -> tuple[str | None, ...]:
+        return (row[0], row[2], row[3], row[5])
+
+    headings = (HEADINGS[0], HEADINGS[2], HEADINGS[3], "Basic & Diluted\nEPS")
+    reading = read((headings, joined(BEGIN), joined(FIRST)), (joined(SECOND),))
+    assert names(reading) == ["First Limited"]
+    assert [name for name, _ in reading.refused] == ["Second Limited"]
+
+
+def test_a_word_alone_under_another_heading_is_not_the_rest_of_a_name() -> None:
+    reading = read((HEADINGS, BEGIN, SECOND, FIRST), ((*[""] * 6, "Total"),))
+
+    assert (names(reading), reading.refused) == (["Second Limited", "First Limited"], [])
+
+
+def test_headings_can_stand_over_two_rows() -> None:
+    above = ("Name of", "Face", "Closing", "P/E", "EPS", "EPS", "NAV")
+    beneath = ("the company", "value", "price", "ratio", "(Basic)", "(Diluted)", "")
+
+    assert names(read((above, beneath, ISSUER, BEGIN, FIRST))) == ["First Limited"]
+
+
+def test_peers_that_begin_again_are_read_after_those_abroad() -> None:
+    abroad = ("Global peers", None, None, None, None, None, None)
+
+    reading = read((HEADINGS, BEGIN, FIRST, abroad, SECOND), (HEADINGS, BEGIN, LOSS))
+    assert names(reading) == ["First Limited", "Third Limited"]
+
+
+def test_a_table_wider_than_the_headings_is_not_taken_for_their_rest() -> None:
+    document = pdf(
+        prose() + ruled((HEADINGS, BEGIN, FIRST), WIDTHS),
+        prose() + ruled((SECOND,), (*WIDTHS[:-1], 90)),
+    )
+    with pdfplumber.open(io.BytesIO(document)) as opened:
+        reading = read_peers(opened.pages, [page.extract_text() for page in opened.pages])
+
+    assert names(reading) == ["First Limited"]
+    assert [name for name, _ in reading.refused] == ["a table on page 2"]
