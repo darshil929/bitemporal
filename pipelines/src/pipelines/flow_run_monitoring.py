@@ -2,7 +2,7 @@
 
 Every run waiting or running is recorded as under way, however it was started, until it ends. Its
 finished steps are copied as they finish, and the run is named on its request and cancelled when its
-request is; a finished run is recorded with its report;
+request is. A run left behind by its processes is ended; a finished run is recorded with its report;
 a request finishes once its last run is recorded; and a bootstrap's older years start once its recent
 years finished without a failed step or a cancel, failed days alone not stopping it. Every evaluation
 reads the runs as they stand, so one missed while the daemon was down is caught up on the next.
@@ -15,7 +15,6 @@ from datetime import date
 import psycopg
 from dagster import (
     DagsterInstance,
-    DagsterRunStatus,
     DefaultSensorStatus,
     RunRecord,
     RunRequest,
@@ -26,10 +25,12 @@ from dagster import (
 )
 
 from pipelines.flow_requests import request_windows
+from pipelines.flow_run_recovery import end_runs_left_behind
 from pipelines.flows import (
     RECORD_STEP,
     REQUEST_TAG,
     SCHEMA_TAG,
+    UNENDED,
     UNFINISHED,
     record_finished_runs,
     steps_of,
@@ -40,9 +41,6 @@ from pipelines.resources import Database
 logger = logging.getLogger(__name__)
 
 MONITOR_INTERVAL_SECONDS = 30
-
-# A run told to stop goes on until the step under way ends.
-UNENDED = [*UNFINISHED, DagsterRunStatus.CANCELING]
 
 # Dagster tags a run its schedule started with the schedule's name.
 SCHEDULE_TAG = "dagster/schedule_name"
@@ -163,6 +161,7 @@ def follow_runs(connection: psycopg.Connection, instance: DagsterInstance) -> Se
     schema_row = connection.execute("select current_schema()").fetchone()
     assert schema_row is not None
     schema = schema_row[0]
+    end_runs_left_behind(instance)
     # A scheduled run carries no schema and writes where the instance's settings point.
     unended = [
         record

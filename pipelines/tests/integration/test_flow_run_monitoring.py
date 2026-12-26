@@ -1,5 +1,6 @@
 """Runs followed while they go and once they end: steps copied, requests finished, older years started."""
 
+import subprocess
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
@@ -255,13 +256,15 @@ def launched(
     return run.run_id
 
 
-def moved_to(instance: DagsterInstance, run_id: str, status: DagsterRunStatus) -> None:
+def moved_to(
+    instance: DagsterInstance, run_id: str, status: DagsterRunStatus, process: int | None = None
+) -> None:
     """The events Dagster stores as a run takes each status, the run's times read from them."""
     run = instance.get_run_by_id(run_id)
     assert run is not None
     if status == DagsterRunStatus.STARTED:
         instance.report_dagster_event(
-            DagsterEvent(DagsterEventType.RUN_START.value, run.job_name), run_id
+            DagsterEvent(DagsterEventType.RUN_START.value, run.job_name, pid=process), run_id
         )
     elif status == DagsterRunStatus.CANCELING:
         instance.report_run_canceling(run)
@@ -332,6 +335,26 @@ def test_a_run_naming_no_range_of_days_holds_up_no_other(
     follow_runs(connection, instance)
 
     assert connection.execute(UNDER_WAY).fetchall() == [(good, "command_line", True)]
+
+
+def test_a_killed_run_is_recorded_as_cancelled_and_its_request_finishes(
+    connection: psycopg.Connection, instance: DagsterInstance
+) -> None:
+    """A history load that was killed goes on to no older years."""
+    request = started(connection, "bootstrap", OLDER_YEARS[0], RECENT_YEARS[1])
+    run_id = launched(instance, DagsterRunStatus.STARTING, **{REQUEST_TAG: str(request)})
+    follow_runs(connection, instance)
+    process = subprocess.Popen(["true"])
+    process.wait()
+    moved_to(instance, run_id, DagsterRunStatus.STARTED, process.pid)
+
+    result = follow_runs(connection, instance)
+
+    assert connection.execute("select run_id, outcome from flow_run").fetchall() == [
+        (run_id, "cancelled")
+    ]
+    assert connection.execute(UNDER_WAY).fetchall() == []
+    assert (status_of(connection, request), result.run_requests) == ("finished", [])
 
 
 def test_a_run_that_ended_keeps_its_mark_until_it_is_recorded(

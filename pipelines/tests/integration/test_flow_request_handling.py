@@ -1,5 +1,6 @@
 """A request from the application is started as a run of its flow, or refused with the reason."""
 
+import subprocess
 from collections.abc import Iterator
 from datetime import date
 
@@ -7,6 +8,8 @@ import psycopg
 import pytest
 from alembic.config import Config
 from dagster import (
+    DagsterEvent,
+    DagsterEventType,
     DagsterInstance,
     DagsterRunStatus,
     RunRequest,
@@ -98,27 +101,45 @@ def test_a_bootstrap_takes_its_older_years_in_a_second_run() -> None:
     ]
 
 
+@pytest.mark.parametrize("status", [DagsterRunStatus.STARTED, DagsterRunStatus.CANCELING])
 def test_a_request_while_a_flow_runs_is_refused_with_that_flow_s_days(
-    connection: psycopg.Connection, instance: DagsterInstance
+    connection: psycopg.Connection, instance: DagsterInstance, status: DagsterRunStatus
 ) -> None:
+    """A flow told to stop goes on until its step ends."""
     create_run_for_test(
         instance,
         job_name="daily_sync",
-        status=DagsterRunStatus.STARTED,
+        status=status,
         tags={FLOW_TAG: SYNC, RANGE_START: "2026-11-03", RANGE_END: "2026-11-09"},
     )
     requested(connection)
 
     skipped = take_request(connection, instance)
 
-    ((status, started, refusal),) = connection.execute(REQUESTS).fetchall()
+    ((told, started, refusal),) = connection.execute(REQUESTS).fetchall()
     assert isinstance(skipped, SkipReason)
-    assert (status, started) == ("refused", False)
+    assert (told, started) == ("refused", False)
     assert (refusal["reason"], refusal["first_day"], refusal["last_day"]) == (
         "flow_running",
         "2026-11-03",
         "2026-11-09",
     )
+
+
+def test_a_request_starts_where_the_run_before_it_was_killed(
+    connection: psycopg.Connection, instance: DagsterInstance
+) -> None:
+    killed = create_run_for_test(instance, job_name="daily_sync", tags={FLOW_TAG: SYNC})
+    process = subprocess.Popen(["true"])
+    process.wait()
+    instance.report_dagster_event(
+        DagsterEvent(DagsterEventType.RUN_START.value, "daily_sync", pid=process.pid), killed.run_id
+    )
+    requested(connection)
+
+    assert isinstance(take_request(connection, instance), RunRequest)
+    run = instance.get_run_by_id(killed.run_id)
+    assert run is not None and run.status == DagsterRunStatus.CANCELED
 
 
 def test_the_oldest_request_is_taken_first_and_alone(
