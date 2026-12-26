@@ -224,7 +224,9 @@ models:
       - name: read_at
         description: When it was read.
       - name: number
-        description: The value as a number, where it is one.
+        description: The value as a number, where it is one. A loss is below zero.
+      - name: rupees
+        description: An amount of money in rupees, whatever unit it is printed in.
 
 unit_tests:
   - name: terms_read_later_are_not_known_before
@@ -274,6 +276,32 @@ unit_tests:
     expect:
       rows:
         - {document_id: 1, field: fresh_issue_shares, number: "21200000"}
-        - {document_id: 1, field: basic_eps, number: null}
+        - {document_id: 1, field: basic_eps, number: "-3.09"}
         - {document_id: 2, field: fresh_issue_amount, number: "4250.00"}
         - {document_id: 2, field: offer_for_sale_shares, number: null}
+  - name: an_amount_is_read_in_the_unit_it_is_printed_in
+    description: A million, a crore and a lakh of rupees, a price and a count of shares.
+    model: stg_ipo_document_facts
+    given:
+      - input: source('public_issues', 'ipo_document_fact')
+        format: csv
+        rows: |
+          document_id,field,reader_version,value,unit,read_by,as_of_date
+          1,a,3,"(1,262.08)",₹ million,rule,2026-12-18
+          1,b,3,9,₹ crore,rule,2026-12-18
+          1,c,3,"3,235.11",₹ lakh,rule,2026-12-18
+          1,d,3,250,₹ lac,rule,2026-12-18
+          1,e,3,58.82,₹,rule,2026-12-18
+          1,f,3,"8,40,00,070",equity shares,rule,2026-12-18
+          1,g,3,-3.90,₹,rule,2026-12-18
+    expect:
+      format: csv
+      rows: |
+        field,number,rupees
+        a,-1262.08,-1262080000.00
+        b,9,90000000
+        c,3235.11,323511000.00
+        d,250,25000000
+        e,58.82,58.82
+        f,84000070,
+        g,-3.90,-3.90

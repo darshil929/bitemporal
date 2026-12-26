@@ -29,14 +29,7 @@ stated as (
         facts.document_id,
         parts.part,
         max(facts.number) filter (where facts.field = parts.part || '_shares') as shares,
-        max(
-            facts.number * case facts.unit
-                when '₹ million' then 1000000
-                when '₹ crore' then 10000000
-                when '₹ lakh' then 100000
-                when '₹ lac' then 100000
-            end
-        ) filter (where facts.field = parts.part || '_amount') as rupees,
+        max(facts.rupees) filter (where facts.field = parts.part || '_amount') as rupees,
         -- A part an offer does not have is stated in words, and has no unit.
         bool_or(facts.unit is null) as is_none,
         min(facts.page) as page,
