@@ -8,7 +8,7 @@ years are kept where they make the average printed, which a misread figure does 
 import calendar
 import re
 from collections.abc import Iterator, Sequence
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any
@@ -21,29 +21,81 @@ WEIGHTS = (3, 2, 1)
 ROUNDED = Decimal("0.01")
 
 # A loss is printed between brackets.
-FIGURE = r"\(?-?[0-9][0-9,]*\.[0-9]{1,2}\)?"
-MARKS = r"[\^*#@$]*"
+FIGURE = r"\(?-?[0-9][0-9,]*\.[0-9]{2}\)?"
+MARKS = r"(?:[\^*#@$]|\([0-9]\))*"
 YEAR_ROW = re.compile(
-    rf"(?P<label>.*?20[0-9]{{2}}){MARKS}\s+(?P<first>{FIGURE}){MARKS}"
+    rf"(?P<label>.*?20[0-9]{{2}}(?:-[0-9]{{2}})?){MARKS}\s+(?P<first>{FIGURE}){MARKS}"
     rf"(?:\s+(?P<second>{FIGURE}){MARKS})?\s+(?P<weight>[123])"
 )
+# Other averages are weighted too, such as that of the number of shares.
 AVERAGE_ROW = re.compile(
-    rf"weighted average\D*?(?P<first>{FIGURE}){MARKS}(?:\s+(?P<second>{FIGURE}){MARKS})?[\s\-\u2013]*",
+    r"weighted average(?: EPS)?(?: for [a-z ]{0,40}(?:years?|fiscals?|periods?))?[^a-z0-9(]*"
+    rf"(?P<first>{FIGURE}){MARKS}(?:\s+(?P<second>{FIGURE}){MARKS})?[\s\-\u2013]*",
     re.IGNORECASE,
 )
 EARNINGS = re.compile(r"\bEPS\b|earnings per", re.IGNORECASE)
 # Printed for the same years, with the same weights.
-NET_WORTH = re.compile(r"\bRo\s?NW\b|net\s?worth", re.IGNORECASE)
-BOTH_KINDS = re.compile(r"\bbasic\s*(?:&|and|/)\s*diluted\s+EPS\b", re.IGNORECASE)
-# The lines above the first year that hold the headings of its columns.
+RETURN = re.compile(r"\breturn on\b|\bRo\s?(?:NW|E|CE)\b|net[\s-]*worth", re.IGNORECASE)
+# The lines above the first year that can hold the headings of its columns, and every word those are
+# written in. Any other word names something else.
 HEADING_LINES = 3
+JOINS = ("&", "and", "/")
+HEADING_WORDS = frozenset(
+    {
+        "basic",
+        "diluted",
+        "eps",
+        "earnings",
+        "loss",
+        "per",
+        "equity",
+        "share",
+        "shares",
+        "in",
+        "rs",
+        "inr",
+        "₹",
+        "weight",
+        "weights",
+        "weightage",
+        "year",
+        "years",
+        "period",
+        "periods",
+        "ended",
+        "financial",
+        "fiscal",
+        "fiscals",
+        "particular",
+        "particulars",
+        "for",
+        "the",
+        "as",
+        "at",
+        "on",
+        "&",
+        "and",
+        "/",
+    }
+)
+# The lines above an average that hold its table, where the labels of its years are broken in two.
+TABLE_LINES = 9
+PART_OF_YEAR = re.compile(r"\bmonths?\b|\bquarter|\bhalf\b", re.IGNORECASE)
 
 MONTHS = {name.lower(): at for at, name in enumerate(calendar.month_name) if name}
-DATED = re.compile(rf"({'|'.join(MONTHS)}) ([0-9]{{1,2}}), ?(20[0-9]{{2}})", re.IGNORECASE)
-YEARLY = re.compile(r"(?:fiscal|financial year|fy)? ?(20[0-9]{2})", re.IGNORECASE)
+MONTH = "|".join(MONTHS)
+DATED = re.compile(
+    rf"(?P<month>{MONTH}) (?P<day>[0-9]{{1,2}}), ?(?P<year>20[0-9]{{2}})"
+    rf"|(?P<day_first>[0-9]{{1,2}}) (?P<month_next>{MONTH}),? (?P<year_last>20[0-9]{{2}})",
+    re.IGNORECASE,
+)
+YEARLY = re.compile(r"(?:fiscal|financial year|fy)? ?20([0-9]{2})(?:-([0-9]{2}))?", re.IGNORECASE)
+# The definition is the document's own, and not that of another company it names.
 YEAR_DEFINED = re.compile(
-    r"(?:fiscal|financial year|\bFY\b)(?:(?!calendar).){0,160}?(?:12|twelve)[- ]*months?(?: period)?"
-    rf" end(?:ed|ing)(?: on)? ({'|'.join(MONTHS)}) ([0-9]{{1,2}})",
+    r"(?:fiscal|financial year|\bFY\b)"
+    r"(?:(?!calendar|promoter|subsidiar|\b(?:limited|ltd|inc|llc|llp)\b).){0,160}?"
+    r"(?:12|twelve)[- ]*months?(?: period)? end(?:ed|ing)(?: on)?"
+    rf" ({MONTH}) ([0-9]{{1,2}}),? (?:of|on) (?:that|the same|each|every)\b",
     re.IGNORECASE,
 )
 
@@ -93,14 +145,20 @@ def _tables(page: Page, texts: Sequence[str]) -> Iterator[tuple[YearEarnings, ..
     for at, line in enumerate(lines):
         average = AVERAGE_ROW.fullmatch(line["text"].strip())
         rows = [YEAR_ROW.fullmatch(above["text"].strip()) for above in lines[max(0, at - 3) : at]]
-        if average is None or len(rows) != len(WEIGHTS) or None in rows:
+        if average is None:
             continue
-        heading = lines[max(0, at - 3 - HEADING_LINES) : at - 3]
-        words = " ".join(above["text"] for above in heading)
-        if NET_WORTH.search(words) or not EARNINGS.search(words):
+        if len(rows) != len(WEIGHTS) or None in rows:
+            words = " ".join(line["text"] for line in lines[max(0, at - TABLE_LINES) : at])
+            if EARNINGS.search(words) and not RETURN.search(words):
+                raise UntrustedEarnings("the years above an average cannot be read")
             continue
+        above = lines[max(0, at - 3 - HEADING_LINES) : at - 3]
+        words = " ".join(line["text"] for line in above)
+        if RETURN.search(words) or not EARNINGS.search(words):
+            continue
+        heading = _heading(above)
         years = [row for row in rows if row is not None]
-        is_joint = _is_joint(page, words, [*heading, lines[at - 3]], years)
+        is_joint = _is_joint(page, heading, lines[at - 3], years)
         _check_average(years, average, is_joint=is_joint)
         read = [
             YearEarnings(
@@ -116,28 +174,54 @@ def _tables(page: Page, texts: Sequence[str]) -> Iterator[tuple[YearEarnings, ..
         yield tuple(read)
 
 
+def _heading(above: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The lines next above the first year that are written in the words of a heading alone."""
+    heading: list[dict[str, Any]] = []
+    for line in reversed(above):
+        if not HEADING_WORDS.issuperset(_parts(line["text"])):
+            break
+        heading.insert(0, line)
+    if not heading:
+        raise UntrustedEarnings(f"a heading is not known: {above[-1]['text']!r}")
+    return heading
+
+
+def _parts(text: str) -> list[str]:
+    """The words of a heading and the signs that mean something in one. Two can be joined, as in
+    `Basic/Diluted`, or stand between brackets."""
+    return re.findall(r"[^\W\d_]+|[&/₹%$]", text.lower())
+
+
 def _is_joint(
-    page: Page, words: str, lines: Sequence[dict[str, Any]], years: Sequence[re.Match[str]]
+    page: Page,
+    heading: Sequence[dict[str, Any]],
+    first_year: dict[str, Any],
+    years: Sequence[re.Match[str]],
 ) -> bool:
     """Whether one figure stands for both kinds, each year holding the same count of figures."""
     counts = {row["second"] is None for row in years}
     if len(counts) > 1:
         raise UntrustedEarnings("the years do not hold the same figures")
+    named = [
+        (part, word["x0"])
+        for word in _words_between(page, heading[0], heading[-1])
+        for part in _parts(word["text"])
+    ]
+    # The title of the section names both kinds too, above the headings that count.
+    last = {name: at for at, (name, _) in enumerate(named) if name in ("basic", "diluted")}
+    at = last.get("basic")
+    is_one_name = at is not None and last.get("diluted") == at + 2 and named[at + 1][0] in JOINS
     if counts == {True}:
-        if BOTH_KINDS.search(words) is None:
+        if not is_one_name:
             raise UntrustedEarnings("one figure stands for each year, of a kind not named")
         return True
-    *heading, first_year = lines
     *_, basic, diluted, _ = _words_between(page, first_year, first_year)
-    starts = {
-        word["text"].lower(): word["x0"] for word in _words_between(page, heading[0], heading[-1])
-    }
-    # A figure stands anywhere under its heading, which begins its column. The title of the section
-    # names both kinds too, above neither.
-    if not (
-        "basic" in starts
-        and "diluted" in starts
-        and starts["basic"] <= _middle(basic) < starts["diluted"] <= _middle(diluted)
+    # A figure stands anywhere under its heading, which begins its column.
+    if (
+        is_one_name
+        or len(last) < len(("basic", "diluted"))
+        or not named[last["basic"]][1] <= _middle(basic) < named[last["diluted"]][1]
+        or not named[last["diluted"]][1] <= _middle(diluted)
     ):
         raise UntrustedEarnings("the basic and the diluted figure are not told apart")
     return False
@@ -174,27 +258,53 @@ def _check_average(
 
 def _check_years(years: Sequence[YearEarnings]) -> None:
     ends = [year.year_end for year in years]
-    if any(
-        (later.year - earlier.year, later.month) != (1, earlier.month)
-        for later, earlier in pairwise(ends)
-    ):
+    if any(_year_before(later) != earlier for later, earlier in pairwise(ends)):
         raise UntrustedEarnings("the years do not follow each other")
 
 
 def _year_end(label: str, texts: Sequence[str]) -> date:
     """The last day of a year, from its own label or from how the document defines its years."""
-    if stated := DATED.search(label):
-        return date(int(stated[3]), MONTHS[stated[1].lower()], int(stated[2]))
+    unknown = UntrustedEarnings(f"the last day of a year is not known: {label!r}")
+    if PART_OF_YEAR.search(label):
+        raise unknown
+    try:
+        dates = [_date(stated) for stated in DATED.finditer(label)]
+        if not dates and (defined := _defined_end(label, texts)):
+            dates = [defined]
+    except ValueError as error:
+        raise unknown from error
+    if not dates:
+        raise unknown
+    *first, last = dates
+    # A year can be printed from its first day to its last.
+    if first and first != [_year_before(last) + timedelta(days=1)]:
+        raise unknown
+    return last
+
+
+def _date(stated: re.Match[str]) -> date:
+    month = stated["month"] or stated["month_next"]
+    day = stated["day"] or stated["day_first"]
+    return date(int(stated["year"] or stated["year_last"]), MONTHS[month.lower()], int(day))
+
+
+def _defined_end(label: str, texts: Sequence[str]) -> date | None:
+    """The end of a year such as `Fiscal 2026` or `FY 2025-26`, where one definition is given."""
     named = YEARLY.fullmatch(label.strip())
     defined = {
-        (MONTHS[month.lower()], int(day))
-        for words in texts
-        for month, day in YEAR_DEFINED.findall(words)
+        (month.lower(), day) for words in texts for month, day in YEAR_DEFINED.findall(words)
     }
     if named is None or len(defined) != 1:
-        raise UntrustedEarnings(f"the last day of a year is not known: {label!r}")
+        return None
+    begun, ended = int(named[1]), named[2]
+    if ended is not None and int(ended) != begun + 1:
+        return None
     ((month, day),) = defined
-    return date(int(named[1]), month, day)
+    return date(2000 + int(ended or begun), MONTHS[month], int(day))
+
+
+def _year_before(day: date) -> date:
+    return date(day.year - 1, day.month, day.day)
 
 
 def number_of(value: str) -> Decimal:

@@ -74,6 +74,77 @@ def test_a_year_without_a_date_ends_as_the_document_defines_its_years() -> None:
     assert ends(december) == date(2026, 12, 31)
 
 
+def test_a_year_printed_from_its_first_day_ends_on_its_last() -> None:
+    spans = [(f"April 1, {int(row[0][-4:]) - 1} to {row[0]}", *row[1:]) for row in YEARS]
+
+    assert read(TITLE, HEADING, *spans, AVERAGE)[0].year_end == date(2026, 3, 31)
+
+
+@pytest.mark.parametrize(
+    "defined",
+    [
+        "The financial year of Holding Inc. is the twelve months ended December 31 of each year",
+        "The financial year of our Promoter is the 12 months ended December 31 of each year",
+        "The financial year of Holding S.p.A. is the twelve months ended December 31",
+        f"{DEFINED}. {DEFINED.replace('March', 'June')}",
+        DEFINED.replace("March 31", "February 30"),
+    ],
+)
+def test_a_year_defined_for_another_company_or_in_two_ways_is_not_known(defined: str) -> None:
+    with pytest.raises(UntrustedEarnings, match="last day of a year is not known"):
+        read(TITLE, JOINT, *FISCALS, AVERAGE[:2], defined=defined)
+
+
+@pytest.mark.parametrize("heading", ["RoNW (%)", "Return on Equity", "RoE", "Net-worth"])
+def test_a_return_under_a_note_on_earnings_is_not_read_as_them(heading: str) -> None:
+    with pytest.raises(UntrustedEarnings, match="no table"):
+        read(
+            ("Basic & Diluted EPS as restated",),
+            ("Fiscal ended", heading, "", "Weight"),
+            *FISCALS,
+            AVERAGE[:2],
+            defined=DEFINED,
+        )
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        ("Year", "Company", "Group", "Weight"),
+        ("Year", "Pre-bonus", "Post-bonus", "Weight"),
+        ("Year", "Yield %", "", "Weight"),
+    ],
+)
+def test_figures_under_a_heading_of_other_words_are_refused(heading: Sequence[str]) -> None:
+    """The title above names both kinds, and not what stands beneath it."""
+    for title in ("Basic EPS and Diluted EPS", "Basic, Diluted EPS"):
+        with pytest.raises(UntrustedEarnings, match="a heading is not known"):
+            read(("", title), heading, *YEARS, AVERAGE)
+
+
+@pytest.mark.parametrize("label", ["31 March {}", "Financial Year ended March 31, {}(1)", "{}"])
+def test_a_year_is_known_however_its_label_is_written(label: str) -> None:
+    years = [(label.format(row[0][-4:]), *row[1:]) for row in YEARS]
+
+    assert read(TITLE, HEADING, *years, AVERAGE, defined=DEFINED)[0].year_end == date(2026, 3, 31)
+
+
+def test_a_year_named_by_the_two_it_spans_ends_in_the_second() -> None:
+    def ends(*labels: str) -> date:
+        years = [(label, *row[1:]) for label, row in zip(labels, YEARS, strict=True)]
+        return read(TITLE, HEADING, *years, AVERAGE, defined=DEFINED)[0].year_end
+
+    assert ends("FY 2025-26", "FY 2024-25", "FY 2023-24") == date(2026, 3, 31)
+    with pytest.raises(UntrustedEarnings, match="not known: 'FY 2023-26'"):
+        ends("FY 2023-26", "FY 2024-25", "FY 2023-24")
+
+
+def test_another_weighted_average_below_is_not_taken_for_one_of_earnings() -> None:
+    shares = text("Weighted average number of equity shares outstanding 85.30", 36, 520)
+
+    assert len(read(TITLE, HEADING, *YEARS, AVERAGE, then=shares)) == 3
+
+
 def test_the_return_on_net_worth_is_not_read_as_earnings() -> None:
     """Printed for the same years with the same weights, below the earnings or on a page alone."""
     worth = (("Fiscal ended", "RoNW (%)", "", "Weight"), *FISCALS, AVERAGE[:2])
@@ -92,13 +163,45 @@ def test_the_return_on_net_worth_is_not_read_as_earnings() -> None:
         ((HEADING, *YEARS, ("Weighted Average", "3.23")), "average printed: 3.23"),
         ((("Year", "Diluted EPS", "Basic EPS", "Weight"), *YEARS, AVERAGE), "not told apart"),
         ((("Year", "EPS (in Rs.)", "", "Weight"), *YEARS, AVERAGE), "not told apart"),
-        ((("Year", "EPS (in Rs.)", "", "Weight"), *FISCALS, AVERAGE[:2]), "of a kind not named"),
+        ((("Year", "Basic EPS", "", "Weight"), *FISCALS, AVERAGE[:2]), "of a kind not named"),
         ((JOINT, *FISCALS[:2], YEARS[2], AVERAGE[:2]), "do not hold the same figures"),
         ((JOINT, *FISCALS, AVERAGE[:2]), "last day of a year is not known: 'Fiscal 2026'"),
         ((HEADING, YEARS[0], YEARS[0], YEARS[2], AVERAGE), "not weighted 3, 2 and 1"),
         ((HEADING, *YEARS[:2], ("March 31, 2023", *YEARS[2][1:]), AVERAGE), "follow each other"),
         ((HEADING, *YEARS), "no table"),
-        ((HEADING, *YEARS[:2], ("Weighted Average", "4.50", "4.42")), "no table"),
+        ((HEADING, *YEARS[:2], ("Weighted Average", "4.50", "4.42")), "cannot be read"),
+        (
+            (HEADING, ("March 31, 2026", "5.581", "5.48", "3"), *YEARS[1:], AVERAGE),
+            "cannot be read",
+        ),
+        ((HEADING, ("June 31, 2026", *YEARS[0][1:]), *YEARS[1:], AVERAGE), "not known: 'June 31"),
+        ((HEADING, *YEARS[:2], ("March 30, 2024", *YEARS[2][1:]), AVERAGE), "follow each other"),
+        (
+            (HEADING, *YEARS[:2], ("Nine months to March 31, 2024", *YEARS[2][1:]), AVERAGE),
+            "not known: 'Nine months",
+        ),
+        (
+            (HEADING, *YEARS[:2], ("From July 5, 2023 to March 31, 2024", *YEARS[2][1:]), AVERAGE),
+            "not known: 'From July",
+        ),
+        (
+            (("Year", "Basic & Diluted EPS (in Rs.)", "", "Weight"), *YEARS, AVERAGE),
+            "not told apart",
+        ),
+        (
+            (("Year", "Standalone EPS", "Consolidated EPS", "Weight"), *YEARS, AVERAGE),
+            "heading is not known",
+        ),
+        (
+            (("Basic & Diluted EPS",), ("Year", "EPS (Diluted)", "EPS (Basic)", "Weight"))
+            + (*YEARS, AVERAGE),
+            "not told apart",
+        ),
+        (
+            (("Basic & Diluted EPS",), ("Year", "Diluted EPS", "", "Weight"), *FISCALS)
+            + (AVERAGE[:2],),
+            "of a kind not named",
+        ),
     ],
 )
 def test_earnings_read_in_more_than_one_way_are_refused(
