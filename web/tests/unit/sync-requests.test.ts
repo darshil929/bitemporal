@@ -96,6 +96,11 @@ test.each<[string, Running | null, string]>([
     { ...RUNNING, status: "requested", started_at: null },
     "Sync requested",
   ],
+  [
+    "waiting in the queue",
+    { ...RUNNING, request_id: null, status: "requested", started_at: null },
+    "Sync queued",
+  ],
   ["running with the time left", RUNNING, "Syncing, models, about 14 min left"],
   [
     "running before a time is known",
