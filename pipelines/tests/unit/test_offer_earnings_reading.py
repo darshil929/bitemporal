@@ -231,3 +231,44 @@ def test_two_tables_that_differ_are_refused() -> None:
     assert len(read(TITLE, HEADING, *YEARS, AVERAGE, then=again)) == 3
     with pytest.raises(UntrustedEarnings, match="more than one way"):
         read(TITLE, HEADING, *YEARS, AVERAGE, then=beneath(alone))
+
+
+@pytest.mark.parametrize(
+    ("title", "basic", "diluted", "weight"),
+    [
+        ("Earnings/(Loss) per share", "Basic EPS", "Diluted EPS", "Weights assigned"),
+        ("Earning per share", "Restated basic EPS", "Restated diluted EPS", "Weight"),
+        ("As restated", "Basic EPS (in Rupees)", "Diluted EPS (Rs.)", "Weightage"),
+    ],
+)
+def test_the_headings_of_earnings_are_known_in_other_words(
+    title: str, basic: str, diluted: str, weight: str
+) -> None:
+    assert len(read((title,), ("Year", basic, diluted, weight), *YEARS, AVERAGE)) == 3
+
+
+def test_earnings_are_known_by_their_title_where_the_columns_name_the_kinds_alone() -> None:
+    title = ("Earnings/(Loss) per share",)
+
+    assert len(read(title, ("Year", "Basic", "Diluted", "Weight"), *YEARS, AVERAGE)) == 3
+
+
+@pytest.mark.parametrize(
+    "average",
+    [
+        "Weighted Average EPS (in Rs.)",
+        "Weighted average of the above three years",
+        "Total Weighted Average",
+    ],
+)
+def test_the_average_is_known_in_other_words(average: str) -> None:
+    assert len(read(TITLE, HEADING, *YEARS, (average, *AVERAGE[1:]))) == 3
+
+
+@pytest.mark.parametrize(
+    "ending", ["of such year", "of the relevant year", "of the particular year"]
+)
+def test_a_definition_of_the_year_can_end_in_other_words(ending: str) -> None:
+    defined = f"Fiscal: the period of 12 months ending March 31 {ending}"
+
+    assert read(TITLE, JOINT, *FISCALS, AVERAGE[:2], defined=defined)[0].year_end.month == 3

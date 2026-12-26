@@ -29,11 +29,12 @@ YEAR_ROW = re.compile(
 )
 # Other averages are weighted too, such as that of the number of shares.
 AVERAGE_ROW = re.compile(
-    r"weighted average(?: EPS)?(?: for [a-z ]{0,40}(?:years?|fiscals?|periods?))?[^a-z0-9(]*"
+    r"(?:total )?weighted average(?: EPS)?(?: \((?:in )?(?:₹|rs\.?|inr)\))?"
+    r"(?: (?:for|of) [a-z ]{0,40}(?:years?|fiscals?|periods?))?[^a-z0-9(]*"
     rf"(?P<first>{FIGURE}){MARKS}(?:\s+(?P<second>{FIGURE}){MARKS})?[\s\-\u2013]*",
     re.IGNORECASE,
 )
-EARNINGS = re.compile(r"\bEPS\b|earnings per", re.IGNORECASE)
+EARNINGS = re.compile(r"\bEPS\b|\bearnings? ?(?:/ ?\(?loss(?:es)?\)?)? ?per\b", re.IGNORECASE)
 # Printed for the same years, with the same weights.
 RETURN = re.compile(r"\breturn on\b|\bRo\s?(?:NW|E|CE)\b|net[\s-]*worth", re.IGNORECASE)
 # The lines above the first year that can hold the headings of its columns, and every word those are
@@ -42,9 +43,11 @@ HEADING_LINES = 3
 JOINS = ("&", "and", "/")
 HEADING_WORDS = frozenset(
     {
+        "restated",
         "basic",
         "diluted",
         "eps",
+        "earning",
         "earnings",
         "loss",
         "per",
@@ -53,11 +56,13 @@ HEADING_WORDS = frozenset(
         "shares",
         "in",
         "rs",
+        "rupees",
         "inr",
         "₹",
         "weight",
         "weights",
         "weightage",
+        "assigned",
         "year",
         "years",
         "period",
@@ -95,7 +100,7 @@ YEAR_DEFINED = re.compile(
     r"(?:fiscal|financial year|\bFY\b)"
     r"(?:(?!calendar|promoter|subsidiar|\b(?:limited|ltd|inc|llc|llp)\b).){0,160}?"
     r"(?:12|twelve)[- ]*months?(?: period)? end(?:ed|ing)(?: on)?"
-    rf" ({MONTH}) ([0-9]{{1,2}}),? (?:of|on) (?:that|the same|each|every)\b",
+    rf" ({MONTH}) ([0-9]{{1,2}}),? (?:of|on) (?:that|such|each|every|the (?:same|particular|relevant))\b",
     re.IGNORECASE,
 )
 
@@ -217,11 +222,15 @@ def _is_joint(
         return True
     *_, basic, diluted, _ = _words_between(page, first_year, first_year)
     # A figure stands anywhere under its heading, which begins its column.
+    starts = [
+        named[at - 1][1] if at and named[at - 1][0] == "restated" else named[at][1]
+        for at in (last.get("basic"), last.get("diluted"))
+        if at is not None
+    ]
     if (
         is_one_name
-        or len(last) < len(("basic", "diluted"))
-        or not named[last["basic"]][1] <= _middle(basic) < named[last["diluted"]][1]
-        or not named[last["diluted"]][1] <= _middle(diluted)
+        or len(starts) < len(("basic", "diluted"))
+        or not starts[0] <= _middle(basic) < starts[1] <= _middle(diluted)
     ):
         raise UntrustedEarnings("the basic and the diluted figure are not told apart")
     return False
