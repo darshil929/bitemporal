@@ -28,6 +28,10 @@ RECORD_STEP = (
     "insert into flow_run_step (run_id, step, started_at, ended_at, outcome)"
     " values (%(run)s, %(step)s, %(started)s, '2026-11-09 07:30:00+00', %(outcome)s)"
 )
+HOLD_UNDER_WAY = (
+    "insert into flow_run_under_way (run_id, flow, first_day, last_day, started_by, queued_at)"
+    " values (%(run)s, %(flow)s, %(first)s, %(last)s, %(by)s, now())"
+)
 BSE_PRICES = {"published": 5, "unpublished": 2, "outside_coverage": 0, "failed": 0}
 SHORT_ANSWER = {
     "source": "bse_corporate_actions",
@@ -88,6 +92,11 @@ def record_step(connection: psycopg.Connection, **changed: Any) -> None:
     connection.execute(RECORD_STEP, values | changed)
 
 
+def hold_under_way(connection: psycopg.Connection, **changed: Any) -> None:
+    values = {"run": RUN_ID, "flow": "sync", "first": "2026-11-03", "last": "2026-11-09"}
+    connection.execute(HOLD_UNDER_WAY, values | {"by": "command_line"} | changed)
+
+
 def refusal(error: pytest.ExceptionInfo[DBAPIError]) -> type[BaseException]:
     assert error.value.orig is not None
     return type(error.value.orig)
@@ -132,6 +141,8 @@ async def test_the_api_s_role_reads_a_run_and_its_steps(
         "update flow_run set outcome = 'succeeded'",
         "delete from flow_run",
         "delete from flow_run_step",
+        "update flow_run_under_way set seen_at = now()",
+        "delete from flow_run_under_way",
     ],
 )
 async def test_the_api_s_role_records_no_run(
@@ -139,6 +150,7 @@ async def test_the_api_s_role_records_no_run(
 ) -> None:
     record_run(owner)
     record_step(owner)
+    hold_under_way(owner)
 
     with pytest.raises(DBAPIError) as refused:
         async with database.transaction(account) as session:
@@ -203,3 +215,24 @@ def test_a_step_s_record_agrees_with_its_outcome(
 ) -> None:
     with pytest.raises(CheckViolation):
         record_step(owner, **changed)
+
+
+async def test_the_api_s_role_reads_a_run_under_way(
+    database: Database, owner: psycopg.Connection, account: int
+) -> None:
+    hold_under_way(owner)
+
+    async with database.transaction(account) as session:
+        held = (
+            await session.execute(text("select run_id, started_at from flow_run_under_way"))
+        ).one()
+
+    assert tuple(held) == (RUN_ID, None)
+
+
+@pytest.mark.parametrize("changed", [{"flow": "backfill"}, {"by": "cron"}, {"first": "2026-11-10"}])
+def test_a_run_under_way_names_a_flow_its_days_and_who_started_it(
+    owner: psycopg.Connection, changed: dict[str, Any]
+) -> None:
+    with pytest.raises(CheckViolation):
+        hold_under_way(owner, **changed)

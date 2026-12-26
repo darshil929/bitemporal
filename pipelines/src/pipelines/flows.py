@@ -491,6 +491,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if (args.first is None) != (args.last is None) or (args.day and args.flow == BOOTSTRAP):
         parser.error("--from and --to go together, and --day belongs to a sync")
+    if args.first is not None and args.first > args.last:
+        parser.error("--from comes after --to")
 
     started = datetime.now(VENUE_TIME)
     today = started.date()
