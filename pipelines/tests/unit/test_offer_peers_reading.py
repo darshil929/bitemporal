@@ -1,4 +1,4 @@
-"""The listed peers of a prospectus are read, each figure from under its own heading."""
+"""A listed peer is kept where its price over its earnings makes the ratio printed beside them."""
 
 import io
 from collections.abc import Sequence
@@ -22,7 +22,9 @@ HEADINGS = (
 ISSUER = ("Our Company", "5", "NA", "NA", "6.10", "6.10", "30.00")
 BEGIN = ("Listed Peers", None, None, None, None, None, None)
 FIRST = ("First Limited*", "10", "1,100.00", "22.00", "50.50", "50.00", "300.00")
+OTHER = (("Period", "NAV"), ("March 31, 2026", "30.00"))
 SECOND = ("Second Limited", "2", "90.00", "9.00", "10.00", "9.80", "40.00")
+LOSS = ("Third Limited", "10", "877.20", "NA", "(3.90)", "(3.90)", "138.42")
 NOTE = ("Source: the annual reports of the companies above.", None, None, None, None, None, None)
 
 
@@ -83,6 +85,38 @@ def test_one_figure_stands_for_both_kinds_where_the_heading_says_so() -> None:
     assert (peer.basic, peer.diluted) == ("50.00", "50.00")
 
 
+def test_a_peer_that_made_a_loss_has_no_ratio() -> None:
+    reading = read((HEADINGS, ISSUER, BEGIN, LOSS))
+
+    assert (reading.peers[0].basic, reading.peers[0].ratio) == ("(3.90)", None)
+
+
+@pytest.mark.parametrize(
+    ("changed", "fault"),
+    [
+        ({3: "21.50"}, "does not make the ratio printed: 21.50"),
+        ({2: "NA"}, "its price is not printed: 'NA'"),
+        ({4: "[-]"}, "its basic is not printed"),
+        ({3: "NA"}, "its ratio is not printed: 'NA'"),
+        ({3: "[-]", 4: "(3.90)", 5: "(3.90)"}, "its ratio is not printed"),
+        ({4: "(50.50)", 5: "(50.00)"}, "does not make the ratio printed"),
+        ({4: "0.005", 5: "0.005"}, "its basic is not printed: '0.005'"),
+        ({4: "50.501"}, "its basic is not printed: '50.501'"),
+        ({3: "22.03"}, "does not make the ratio printed: 22.03"),
+        ({3: "NA", 4: "(50.50)"}, "its ratio is not printed: 'NA'"),
+        ({3: "22.002"}, "its ratio is not printed: '22.002'"),
+    ],
+)
+def test_a_peer_that_contradicts_itself_costs_itself_alone(
+    changed: dict[int, str], fault: str
+) -> None:
+    peer = tuple(changed.get(at, cell) for at, cell in enumerate(FIRST))
+    reading = read((HEADINGS, ISSUER, BEGIN, peer, SECOND))
+
+    assert names(reading) == ["Second Limited"]
+    assert fault in reading.refused["First Limited"]
+
+
 @pytest.mark.parametrize(
     ("rows", "words", "fault"),
     [
@@ -91,9 +125,9 @@ def test_one_figure_stands_for_both_kinds_where_the_heading_says_so() -> None:
         (
             ((*HEADINGS[:4], "EPS (Basic)", "EPS (Basic)", "NAV"), BEGIN, FIRST),
             "Diluted EPS",
-            "no table of listed peers",
+            "headings of the peers' table are not known",
         ),
-        (((*HEADINGS[:6], "Forward P/E"), BEGIN, FIRST), "", "no table of listed peers"),
+        (((*HEADINGS[:6], "Forward P/E"), BEGIN, FIRST), "", "table are not known"),
     ],
 )
 def test_a_document_without_peers_that_can_be_read_says_why(
@@ -101,3 +135,64 @@ def test_a_document_without_peers_that_can_be_read_says_why(
 ) -> None:
     with pytest.raises(UntrustedPeers, match=fault):
         read(rows, words=words)
+
+
+def test_a_peer_stated_twice_with_other_earnings_is_refused() -> None:
+    """Such as in one table of the companies alone and in another of their groups."""
+    group = ("First Limited", "10", "1,100.00", "20.00", "55.20", "55.00", "310.00")
+
+    assert names(read((HEADINGS, BEGIN, FIRST), (HEADINGS, BEGIN, FIRST))) == ["First Limited"]
+    with pytest.raises(UntrustedPeers, match="more than one way: 'First Limited'"):
+        read((HEADINGS, BEGIN, FIRST), (HEADINGS, BEGIN, group))
+
+
+def test_two_cells_under_one_heading_refuse_the_peer() -> None:
+    """Drawn by hand, since a ruled table gives each heading one cell."""
+    wide = (*HEADINGS[:2], "Closing price", None, *HEADINGS[4:])
+    above = (*wide[:4], "EPS (Basic)", "EPS (Diluted)", "P/E ratio")
+    peer = ("First Limited", "10", "1,100.00", "900.00", "50.50", "50.00", "22.00")
+
+    reading = read((above, BEGIN, peer))
+    assert reading.refused == {"First Limited": "two cells stand under its price"}
+
+
+def test_a_row_that_names_no_company_is_not_passed_over() -> None:
+    reading = read((HEADINGS, ISSUER, BEGIN, ("", *FIRST[1:]), SECOND))
+
+    assert names(reading) == ["Second Limited"]
+    assert reading.refused == {"on page 1 without a name": "its row names no company"}
+
+
+def test_a_figure_broken_by_a_narrow_column_is_read_whole() -> None:
+    broken = ("Fourth Limited", "10", "1,100.0 0", "22.0 0", "50.50", "50.0 0", "300.00")
+
+    peer = read((HEADINGS, ISSUER, BEGIN, broken)).peers[0]
+    assert (peer.price, peer.ratio, peer.diluted) == ("1,100.00", "22.00", "50.00")
+
+
+@pytest.mark.parametrize(
+    ("heading", "stated"),
+    [
+        ("Industry P/E ratio:", "There are no listed companies in India of a similar business"),
+        ("Comparison with listed industry peers", "We do not have any listed peers in India"),
+        ("Industry Peer Group P/E", "There are no comparable listed companies globally"),
+    ],
+)
+def test_a_company_can_state_that_it_has_no_listed_peer(heading: str, stated: str) -> None:
+    assert read(OTHER, words=f"{heading} {stated}.").none_listed == (1, stated)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Industry P/E ratio: There are no listed companies among the Group Companies.",
+        "There is no listed company in India that operates in one of the segments.",
+        "Unlike our listed peers, we make both. There is no listed company in India that does.",
+        "Industry P/E ratio: There are no listed companies in India exactly like it.",
+        "Industry P/E ratio: There are no listed companies in India like it. The following are near.",
+    ],
+)
+def test_a_statement_about_something_else_is_not_taken_for_one(words: str) -> None:
+    with pytest.raises(UntrustedPeers, match="no table of listed peers"):
+        read(OTHER, words=words)
+    assert read((HEADINGS, BEGIN, FIRST), words=words).none_listed is None
