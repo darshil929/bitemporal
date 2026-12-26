@@ -184,6 +184,35 @@ test("a history load the API does not take says so beside Start", async () => {
   ).toBeTruthy();
 });
 
+test("a sync started elsewhere holds the history load back and is named", async () => {
+  answering({
+    "GET /data/status": [200, EMPTY],
+    "GET /data/bootstrap/estimate": [200, ESTIMATE],
+    "POST /data/bootstrap": [
+      409,
+      {
+        detail: {
+          reason: "flow_running",
+          run_id: "terminal",
+          flow: "sync",
+          first_day: "2026-10-04",
+          last_day: "2026-10-10",
+          started_by: "command_line",
+          started_at: "2026-10-10T15:29:00+00:00",
+        },
+      },
+    ],
+  });
+  showHistoryLoad();
+
+  await screen.findByText("Recent years");
+  fireEvent.click(screen.getByRole("button", { name: "Start loading" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Another sync is running: 4 to 10 Oct 2026, started from the command line 10 Oct, 20:59.",
+  );
+});
+
 const RUNNING_STATUS = (request_id: number): DataStatus => ({
   ...EMPTY,
   state: "updating",

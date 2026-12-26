@@ -1035,6 +1035,70 @@
         "title": "FlowRequestResponse",
         "type": "object"
       },
+      "FlowRunning": {
+        "description": "A run of either flow waiting or running with no request behind it, as one the schedule or the\ncommand line started. `started_at` is null while it waits.",
+        "properties": {
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "flow": {
+            "enum": [
+              "bootstrap",
+              "sync"
+            ],
+            "title": "Flow",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "reason": {
+            "const": "flow_running",
+            "default": "flow_running",
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "started_by": {
+            "enum": [
+              "request",
+              "schedule",
+              "command_line"
+            ],
+            "title": "Started By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "flow",
+          "first_day",
+          "last_day",
+          "started_by",
+          "started_at"
+        ],
+        "title": "FlowRunning",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2992,6 +3056,27 @@
         "title": "RecordedRunResponse",
         "type": "object"
       },
+      "RequestConflictResponse": {
+        "description": "Why no request is taken: another waits or runs, or a run started outside the application\ndoes.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestPending"
+              },
+              {
+                "$ref": "#/components/schemas/FlowRunning"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RequestConflictResponse",
+        "type": "object"
+      },
       "RequestEnded": {
         "properties": {
           "reason": {
@@ -3045,18 +3130,6 @@
           "request_id"
         ],
         "title": "RequestPending",
-        "type": "object"
-      },
-      "RequestPendingResponse": {
-        "properties": {
-          "detail": {
-            "$ref": "#/components/schemas/RequestPending"
-          }
-        },
-        "required": [
-          "detail"
-        ],
-        "title": "RequestPendingResponse",
         "type": "object"
       },
       "RequestRunResponse": {
@@ -5738,7 +5811,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RequestPendingResponse"
+                  "$ref": "#/components/schemas/RequestConflictResponse"
                 }
               }
             },
@@ -6134,7 +6207,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RequestPendingResponse"
+                  "$ref": "#/components/schemas/RequestConflictResponse"
                 }
               }
             },

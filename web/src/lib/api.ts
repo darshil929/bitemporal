@@ -1294,6 +1294,43 @@ export interface components {
              */
             status: "requested" | "started" | "refused" | "finished" | "cancelled";
         };
+        /**
+         * FlowRunning
+         * @description A run of either flow waiting or running with no request behind it, as one the schedule or the
+         *     command line started. `started_at` is null while it waits.
+         */
+        FlowRunning: {
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /**
+             * Flow
+             * @enum {string}
+             */
+            flow: "bootstrap" | "sync";
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /**
+             * Reason
+             * @default flow_running
+             * @constant
+             */
+            reason: "flow_running";
+            /** Run Id */
+            run_id: string;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Started By
+             * @enum {string}
+             */
+            started_by: "request" | "schedule" | "command_line";
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1964,6 +2001,15 @@ export interface components {
             /** Warned Checks */
             warned_checks: components["schemas"]["CheckOutcomeResponse"][];
         };
+        /**
+         * RequestConflictResponse
+         * @description Why no request is taken: another waits or runs, or a run started outside the application
+         *     does.
+         */
+        RequestConflictResponse: {
+            /** Detail */
+            detail: components["schemas"]["RequestPending"] | components["schemas"]["FlowRunning"];
+        };
         /** RequestEnded */
         RequestEnded: {
             /**
@@ -1990,10 +2036,6 @@ export interface components {
             reason: "request_pending";
             /** Request Id */
             request_id: number;
-        };
-        /** RequestPendingResponse */
-        RequestPendingResponse: {
-            detail: components["schemas"]["RequestPending"];
         };
         /** RequestRunResponse */
         RequestRunResponse: {
@@ -3369,7 +3411,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RequestPendingResponse"];
+                    "application/json": components["schemas"]["RequestConflictResponse"];
                 };
             };
             /** @description Service Unavailable */
@@ -3711,7 +3753,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RequestPendingResponse"];
+                    "application/json": components["schemas"]["RequestConflictResponse"];
                 };
             };
             /** @description Unprocessable Entity */
