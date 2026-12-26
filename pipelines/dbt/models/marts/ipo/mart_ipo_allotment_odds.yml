@@ -1,0 +1,163 @@
+version: 2
+
+models:
+  - name: mart_ipo_allotment_odds
+    description: >
+      The odds that one person making the smallest application in the retail category is allotted
+      shares, one row per issue, or the reason none are stated. The kind says how they are known
+      and is always shown with them. None are stated for a bid above Rs 2 lakh, an employee or an
+      institution.
+    columns:
+      - name: issue_id
+        data_type: bigint
+        description: The issue.
+        data_tests: [not_null, unique]
+      - name: board
+        data_type: text
+        description: mainboard or sme, never compared together.
+      - name: kind
+        data_type: text
+        description: >
+          floor on the main board, where no count of applications is published: by the bids counted
+          so far the odds are this or better, a person bidding for several lots being counted here
+          as several people. Later bids lower it, so it bounds the final odds only where
+          is_closing_book is true. applications on the platform for smaller companies, where the
+          count is published.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [floor, applications]
+      - name: probability
+        data_type: numeric
+        description: >
+          The odds as a fraction of 1, cut off and never rounded up at the sixth decimal.
+      - name: one_in
+        data_type: integer
+        description: >
+          The odds as one in this many, rounded up. A floor reads "at least 1 in" this many.
+      - name: is_enough_for_all
+        data_type: boolean
+        description: Whether everyone who bid so far can be given the smallest application.
+      - name: not_stated_reason
+        data_type: text
+        description: >
+          Why no odds are stated: bidding_not_opened, no opening of it having been read;
+          no_book_read; category_not_in_book, the book read stating no bids of the category;
+          smallest_application_not_stated; nothing_set_aside for the category; no_bids_yet; or
+          applications_not_counted, where bids are shown with no applications.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - bidding_not_opened
+                  - no_book_read
+                  - category_not_in_book
+                  - smallest_application_not_stated
+                  - nothing_set_aside
+                  - no_bids_yet
+                  - applications_not_counted
+      - name: minimum_shares
+        data_type: integer
+        description: Shares in the smallest application, which is what a winner is allotted.
+      - name: shares_offered
+        data_type: bigint
+        description: Shares offered to the category.
+      - name: shares_bid
+        data_type: bigint
+        description: Shares the category bid for.
+      - name: times_subscribed
+        data_type: numeric
+        description: Shares bid for over shares offered.
+      - name: applications
+        data_type: bigint
+        description: Applications made in the category, absent on the main board.
+      - name: winners
+        data_type: bigint
+        description: How many smallest applications the shares offered make.
+      - name: exchange_as_of
+        data_type: timestamp with time zone
+        description: The time the exchange states for the book the odds are read from.
+      - name: observed_at
+        data_type: timestamp with time zone
+        description: When that book was read.
+      - name: source_id
+        data_type: text
+        description: The source of the book.
+      - name: is_closing_book
+        data_type: boolean
+        description: Whether that is the book as bidding closed. Before it, the odds are so far.
+
+unit_tests:
+  - name: the_odds_say_how_they_are_known_or_why_none_are_stated
+    description: >
+      Atomberg and Apar Advertisers at their close; bids for exactly 3 and 7 times the shares; an
+      issue bid for less than it offers; and each reason for no odds.
+    model: mart_ipo_allotment_odds
+    given:
+      - input: ref('mart_ipo_issues')
+        format: csv
+        rows: |
+          issue_id,board,state,minimum_shares
+          1,mainboard,bidding_closed,118
+          2,sme,bidding_closed,3200
+          3,sme,bidding_closed,3200
+          4,mainboard,bidding_closed,118
+          5,sme,bidding_open,3200
+          6,mainboard,,56
+          7,mainboard,bidding_open,56
+          8,mainboard,bidding_open,
+          9,mainboard,bidding_open,56
+          10,mainboard,bidding_open,56
+          11,sme,bidding_open,3200
+          12,mainboard,bidding_open,56
+      - input: ref('mart_ipo_subscription')
+        format: csv
+        rows: |
+          issue_id,category,book,is_latest,shares_offered,shares_bid,applications
+          1,retail,consolidated,true,10435892,857395316,
+          1,retail,consolidated,false,99999999,999999999999,
+          1,retail,bse,true,99999999,999999999999,
+          1,total,consolidated,true,57736392,7653141930,
+          2,retail,consolidated,true,835200,8867200,2771
+          3,retail,consolidated,true,835200,2505600,783
+          4,retail,consolidated,true,11800,82600,
+          5,retail,consolidated,true,3136000,764800,239
+          8,retail,consolidated,true,1000,100,
+          9,total,consolidated,true,1000,560,
+          10,retail,consolidated,true,5600,0,
+          11,retail,consolidated,true,835200,8867200,
+          12,retail,consolidated,true,,560,
+    expect:
+      format: csv
+      rows: |
+        issue_id,kind,winners,probability,one_in,is_enough_for_all,not_stated_reason
+        1,floor,88439,0.012171,83,false,
+        2,applications,261,0.094189,11,false,
+        3,applications,261,0.333333,3,false,
+        4,floor,100,0.142857,7,false,
+        5,applications,980,1.000000,1,true,
+        6,,,,,,bidding_not_opened
+        7,,,,,,no_book_read
+        8,,,,,,smallest_application_not_stated
+        9,,,,,,category_not_in_book
+        10,,100,,,,no_bids_yet
+        11,,261,,,,applications_not_counted
+        12,,,,,,nothing_set_aside
+
+  - name: a_capture_made_later_is_not_known_before
+    model: stg_ipo_captures
+    overrides:
+      vars: {as_of_date: "2026-12-21"}
+    given:
+      - input: source('public_issues', 'ipo_capture_run')
+        format: csv
+        rows: |
+          issue_id,ran_at,recorded_at,outcome
+          1,2026-12-21 19:15+05:30,2026-12-21 19:16+05:30,stored
+          1,2026-12-22 04:00+05:30,2026-12-22 04:01+05:30,stored
+          1,,2026-12-22 11:00+05:30,missed
+    expect:
+      format: csv
+      rows: |
+        issue_id,outcome
+        1,stored
