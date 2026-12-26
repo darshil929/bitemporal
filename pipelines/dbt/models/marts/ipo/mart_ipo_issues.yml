@@ -1,0 +1,121 @@
+version: 2
+
+models:
+  - name: mart_ipo_issues
+    description: >
+      One row per public issue the exchange lists, with its latest state and terms. An issue on
+      the NSE's platform for small and medium enterprises alone is not listed by the source read
+      and is absent.
+    columns:
+      - name: issue_id
+        data_type: bigint
+        description: The issue's own key. An issue holds no ISIN until it lists.
+        data_tests: [not_null, unique]
+      - name: company_name
+        data_type: text
+        description: The company, as the exchange last named it.
+      - name: board
+        data_type: text
+        description: mainboard or sme, which follow different rules and are never compared.
+      - name: isin
+        data_type: varchar(12)
+        description: The ISIN the shares trade under, absent until the issue lists.
+      - name: state
+        data_type: text
+        description: >
+          The latest state known: drhp_filed, rhp_filed, bidding_open, bidding_closed, allotment or
+          listed. Absent until an opening of its bidding is read.
+      - name: state_as_of_date
+        data_type: date
+        description: The day that state was known.
+      - name: opens_on
+        data_type: date
+        description: First day of bidding.
+      - name: closes_on
+        data_type: date
+        description: Last day of bidding, as last stated.
+      - name: price_low
+        data_type: numeric(18, 4)
+        description: Bottom of the price band, in rupees a share.
+      - name: price_high
+        data_type: numeric(18, 4)
+        description: Top of the price band, in rupees a share.
+      - name: issue_price
+        data_type: numeric(18, 4)
+        description: >
+          The one price in rupees a share, where the issue has one and no band. The price settled
+          after bidding in a band is not read.
+      - name: lot_size
+        data_type: integer
+        description: Shares a bid goes up by.
+      - name: minimum_shares
+        data_type: integer
+        description: Shares in the smallest application a person can make.
+      - name: application_amount
+        data_type: numeric
+        description: Rupees a bank blocks for it, at the one price or at the top of the band.
+      - name: shares_offered
+        data_type: bigint
+        description: >
+          Shares offered. Until the anchor investors are allotted, just before bidding opens, it
+          takes in their part and is not the count bid for.
+      - name: terms_observed_at
+        data_type: timestamp with time zone
+        description: When the terms were read.
+      - name: terms_source_id
+        data_type: text
+        description: The source of the terms.
+      - name: first_seen_at
+        data_type: timestamp with time zone
+        description: When the issue was first read.
+
+unit_tests:
+  - name: an_issue_shows_its_latest_state_and_the_exchange_s_terms
+    description: >
+      Bidding extended after it closed is open again. Two states known on one day are settled by
+      the order an issue goes through them, and another source's terms do not stand in for the
+      exchange's.
+    model: mart_ipo_issues
+    given:
+      - input: ref('stg_ipo_issues')
+        rows:
+          - {issue_id: 1, board: mainboard}
+          - {issue_id: 2, board: sme}
+          - {issue_id: 3, board: mainboard}
+          - {issue_id: 4, board: sme}
+      - input: ref('stg_ipo_identifiers')
+        rows:
+          - {issue_id: 1, kind: name, value: Atomberg Technologies Limited}
+          - {issue_id: 1, kind: isin, value: INE0PF101013}
+          - {issue_id: 2, kind: name, value: Apar Advertisers Limited}
+      - input: ref('stg_ipo_states')
+        rows:
+          - {issue_id: 1, state: bidding_open, as_of_date: "2026-12-11", state_order: 4}
+          - {issue_id: 1, state: bidding_closed, as_of_date: "2026-12-15", state_order: 5}
+          - {issue_id: 1, state: bidding_open, as_of_date: "2026-12-16", state_order: 4}
+          - {issue_id: 2, state: bidding_closed, as_of_date: "2026-12-22", state_order: 5}
+          - {issue_id: 2, state: allotment, as_of_date: "2026-12-22", state_order: 6}
+          - {issue_id: 4, state: bidding_closed, as_of_date: "2026-12-22", state_order: 5,
+             observed_at: "2026-12-22 19:15+05:30"}
+          - {issue_id: 4, state: bidding_open, as_of_date: "2026-12-22", state_order: 4,
+             observed_at: "2026-12-22 20:00+05:30"}
+      - input: ref('stg_ipo_terms')
+        rows:
+          - {issue_id: 1, source_id: bse_public_issues, price_low: 120, price_high: 127,
+             lot_size: 118, minimum_shares: 118}
+          - {issue_id: 1, source_id: prospectus, price_high: 130, minimum_shares: 100}
+          - {issue_id: 2, source_id: bse_public_issues, price_low: 71, price_high: 75,
+             issue_price: 73, lot_size: 1600, minimum_shares: 3200}
+          - {issue_id: 4, source_id: bse_public_issues, price_low: 84, price_high: 84,
+             minimum_shares: 1000}
+    expect:
+      rows:
+        - {issue_id: 1, company_name: Atomberg Technologies Limited, isin: INE0PF101013,
+           state: bidding_open, state_as_of_date: "2026-12-16", issue_price: null,
+           application_amount: "14986.0000"}
+        - {issue_id: 2, company_name: Apar Advertisers Limited, isin: null, state: allotment,
+           state_as_of_date: "2026-12-22", issue_price: "73.0000", application_amount: "233600.0000"}
+        - {issue_id: 3, company_name: null, isin: null, state: null, state_as_of_date: null,
+           issue_price: null, application_amount: null}
+        - {issue_id: 4, company_name: null, isin: null, state: bidding_open,
+           state_as_of_date: "2026-12-22", issue_price: "84.0000", application_amount: "84000.0000"}
