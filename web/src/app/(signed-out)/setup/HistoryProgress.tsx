@@ -54,6 +54,20 @@ const CARD =
 const TITLE = "text-[20px] font-semibold tracking-[-0.01em] text-text";
 const PROSE = "text-cell leading-normal text-text-muted";
 
+export function OpenApplication() {
+  return (
+    <div>
+      <Link
+        href="/"
+        prefetch={false}
+        className="inline-flex h-control items-center rounded-sm border border-text bg-text px-3 text-cell font-medium text-surface"
+      >
+        Open Bitemporal
+      </Link>
+    </div>
+  );
+}
+
 function yearCell(year: Year, source: string): ReactNode {
   const answered = formatCount(year.answered[source] ?? 0);
   const failed = year.failed[source] ?? 0;
@@ -210,15 +224,7 @@ export function HistoryProgress({
               ) : null}
               <FailedFetches rows={recentFailures} />
               {recentRecord && canOpen(recentRecord) ? (
-                <div>
-                  <Link
-                    href="/"
-                    prefetch={false}
-                    className="inline-flex h-control items-center rounded-sm border border-text bg-text px-3 text-cell font-medium text-surface"
-                  >
-                    Open Bitemporal
-                  </Link>
-                </div>
+                <OpenApplication />
               ) : null}
             </>
           ) : (

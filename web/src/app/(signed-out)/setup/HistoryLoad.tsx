@@ -9,7 +9,7 @@ import { cn } from "cn";
 import { Button } from "@/components/controls/Button";
 import { Banner } from "@/components/layout/Banner";
 import { Skeleton } from "@/components/layout/Skeleton";
-import { RequestBody } from "@/components/layout/SyncDialog";
+import { RequestBody, RunBody } from "@/components/layout/SyncDialog";
 import { readStatusEvery } from "@/components/status/DataStatusPill";
 import { StatusPill } from "@/components/status/StatusPill";
 import { type DataTableColumn, DataTable } from "@/components/tables/DataTable";
@@ -27,9 +27,14 @@ import {
   windowRequests,
   windowSpan,
 } from "@/lib/history-load";
-import { INDIA_TIME, refusalFacts, refusalSentence } from "@/lib/sync-requests";
+import {
+  INDIA_TIME,
+  refusalFacts,
+  refusalSentence,
+  type Running,
+} from "@/lib/sync-requests";
 
-import { HistoryProgress } from "./HistoryProgress";
+import { HistoryProgress, OpenApplication } from "./HistoryProgress";
 
 type Row = Readonly<{
   window: HistoryEstimate["windows"][number];
@@ -96,19 +101,18 @@ const COLUMNS: readonly DataTableColumn<Row>[] = [
 export function HistoryLoad() {
   const queryClient = useQueryClient();
   const [requestId, setRequestId] = useState<number | null>(null);
+  const [run, setRun] = useState<Running | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [startRefusal, setStartRefusal] = useState<string | null>(null);
   const status = apiQueries.useQuery("get", "/data/status", undefined, {
     refetchInterval: readStatusEvery,
   });
   const running = status.data?.running;
-  // A history load waiting or running stays shown once it ends.
-  if (
-    requestId === null &&
-    running?.flow === "bootstrap" &&
-    running.request_id !== null
-  ) {
-    setRequestId(running.request_id);
+  // A history load waiting or running stays shown once it ends: by its request, or as last read
+  // where it was started outside the application.
+  if (requestId === null && running?.flow === "bootstrap") {
+    if (running.request_id !== null) setRequestId(running.request_id);
+    else if (running !== run) setRun(running);
   }
   const estimate = apiQueries.useQuery("get", "/data/bootstrap/estimate");
   const request = apiQueries.useQuery(
@@ -153,21 +157,49 @@ export function HistoryLoad() {
     );
   }
 
+  // What a run that ended stored changes what is left to load.
+  function backToEstimate() {
+    setRun(null);
+    setStartRefusal(null);
+    void queryClient.invalidateQueries({
+      queryKey: ["get", "/data/bootstrap/estimate"],
+    });
+  }
+
   const shown = request.data;
   if (shown?.status === "started" || shown?.status === "finished") {
     return (
       <HistoryProgress request={shown} windows={estimate.data?.windows ?? []} />
     );
   }
-  if (requestId !== null) {
+  const publishedDay = status.data?.published_day ?? null;
+  const isUnderWay = run !== null && running?.run_id === run.run_id;
+  if (requestId === null && run !== null && !isUnderWay) {
+    return (
+      <section className={cn(CARD, "max-w-[920px]")}>
+        <h1 className={TITLE}>Load the history</h1>
+        <RunBody run={run} isUnderWay={false} />
+        <p className="text-header font-normal text-text-subtle">{INDIA_TIME}</p>
+        {publishedDay ? (
+          <OpenApplication />
+        ) : (
+          <div>
+            <Button onClick={backToEstimate}>Back to the estimate</Button>
+          </div>
+        )}
+      </section>
+    );
+  }
+  if (requestId !== null || run !== null) {
     return (
       <section className={cn(CARD, "max-w-[920px]")}>
         <h1 className={TITLE}>Load the history</h1>
         <Banner tone="neutral">{BROWSER_CAN_CLOSE}</Banner>
-        <RequestBody
-          request={request.data}
-          context={{ publishedDay: status.data?.published_day ?? null }}
-        />
+        {requestId === null && run !== null ? (
+          <RunBody run={run} isUnderWay={isUnderWay} />
+        ) : (
+          <RequestBody request={request.data} context={{ publishedDay }} />
+        )}
         <p className="text-header font-normal text-text-subtle">{INDIA_TIME}</p>
       </section>
     );
