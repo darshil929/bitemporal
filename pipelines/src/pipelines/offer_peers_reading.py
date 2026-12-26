@@ -95,10 +95,10 @@ ALIGNED = 8.0
 
 class PrintedPeer(BaseModel, frozen=True):
     """A company as the table names it, with its figures as printed. One that made a loss has no
-    ratio."""
+    ratio, and a table can print no price."""
 
     name: str
-    price: str
+    price: str | None
     basic: str
     diluted: str
     ratio: str | None
@@ -472,7 +472,7 @@ def _fault(held: dict[str, str]) -> str | None:
         is_unstated = not ratio or NOT_STATED.fullmatch(ratio) is not None
         is_loss = number_of(basic) < 0 and number_of(diluted) < 0
         return None if is_unstated and is_loss else f"its ratio is not printed: {ratio!r}"
-    proved = [each for each in (basic, diluted) if _makes(held["price"], each, ratio)]
+    proved = [each for each in (basic, diluted) if makes_ratio(held["price"], each, ratio)]
     if not proved:
         return f"its price over its earnings does not make the ratio printed: {ratio}"
     times = [number_of(each) / number_of(proved[0]) for each in (basic, diluted)]
@@ -486,10 +486,10 @@ def _net_assets(held: dict[str, str]) -> str | None:
     ratio, value = (held.get(name, "") for name in BOOK)
     if not _is_figure(ratio) or not _is_figure(value):
         return None
-    return value if _makes(held["price"], value, ratio) else None
+    return value if makes_ratio(held["price"], value, ratio) else None
 
 
-def _makes(price: str, earnings: str, ratio: str) -> bool:
+def makes_ratio(price: str, earnings: str, ratio: str) -> bool:
     """Whether the ratio is that of the two, each of which is rounded to its last decimal. A loss
     makes one below zero."""
     (cost, up), (earned, by), (stated, about) = map(_rounded, (price, earnings, ratio))
@@ -503,6 +503,10 @@ def _rounded(value: str) -> tuple[Decimal, Decimal]:
     """A figure, and half of its last decimal."""
     _, _, decimals = value.strip("()").partition(".")
     return number_of(value), Decimal(5).scaleb(-len(decimals) - 1)
+
+
+def number_or_none(value: str) -> Decimal | None:
+    return number_of(value) if _is_figure(value) else None
 
 
 def number_of(value: str) -> Decimal:
