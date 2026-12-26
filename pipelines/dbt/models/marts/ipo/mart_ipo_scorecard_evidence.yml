@@ -1,0 +1,49 @@
+version: 2
+
+models:
+  - name: mart_ipo_scorecard_evidence
+    description: >
+      Every input behind a component score, one row per issue, component and input. An input that is
+      missing has a row with its reason and no value.
+    columns:
+      - name: issue_id
+        data_type: bigint
+        description: The issue.
+        data_tests: [not_null]
+      - name: component
+        data_type: text
+        description: The component the input belongs to.
+        data_tests: [not_null]
+      - name: input
+        data_type: text
+        description: >
+          fresh_issue is what the company raises, offer_for_sale what its holders sell, and price
+          the one used where the two are stated in different measures.
+        data_tests: [not_null]
+      - name: value
+        data_type: numeric
+        description: The input's value in its unit.
+      - name: unit
+        data_type: text
+        description: rupees, shares or rupees_per_share.
+      - name: missing_reason
+        data_type: text
+        description: Why there is no value.
+      - name: source_id
+        data_type: text
+        description: Where the value was published.
+      - name: document_id
+        data_type: bigint
+        description: The document it was read from, where it was.
+      - name: document_kind
+        data_type: text
+        description: drhp, rhp or prospectus.
+      - name: document_page
+        data_type: integer
+        description: The page it stands on.
+      - name: quote
+        data_type: text
+        description: The words it stands in.
+      - name: as_of_timestamp
+        data_type: timestamp with time zone
+        description: When it was read.

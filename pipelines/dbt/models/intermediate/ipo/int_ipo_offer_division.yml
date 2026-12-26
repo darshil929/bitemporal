@@ -43,3 +43,41 @@ models:
           those of the main board alone; offer_not_read; or price_not_announced.
       - name: as_of_timestamp
         description: When the latest of the figures was read.
+
+unit_tests:
+  - name: two_parts_are_compared_in_the_measure_they_share
+    description: >
+      In shares, though one has an amount too; in rupees; and between the two at the one price of an
+      issue without a band before the top of a band. The time is that of the latest figure used.
+    model: int_ipo_offer_division
+    given:
+      - input: ref('mart_ipo_issues')
+        format: csv
+        rows: |
+          issue_id,issue_price,price_high,terms_source_id,terms_observed_at,first_seen_at
+          1,,100,s,2026-12-30 11:00+05:30,2026-12-01 11:00+05:30
+          2,,100,s,2026-12-30 11:00+05:30,2026-12-01 11:00+05:30
+          3,200,100,s,2026-12-30 11:00+05:30,2026-12-01 11:00+05:30
+          4,,,s,2026-12-30 11:00+05:30,2026-12-01 11:00+05:30
+          5,,100,s,2026-12-30 11:00+05:30,2026-12-01 11:00+05:30
+      - input: ref('int_ipo_offer_parts')
+        format: csv
+        rows: |
+          issue_id,part,document_id,is_stated,shares,rupees,read_at
+          1,fresh_issue,1,true,30,900,2026-12-27 09:00+05:30
+          1,offer_for_sale,1,true,10,,2026-12-27 09:00+05:30
+          2,fresh_issue,2,true,30,900,2026-12-27 09:00+05:30
+          2,offer_for_sale,2,true,10,100,2026-12-27 09:00+05:30
+          3,fresh_issue,3,true,,1000,2026-12-27 09:00+05:30
+          3,offer_for_sale,3,true,15,,2026-12-27 09:00+05:30
+          4,fresh_issue,4,true,,1000,2026-12-27 09:00+05:30
+          4,offer_for_sale,4,true,15,,2026-12-27 09:00+05:30
+    expect:
+      format: csv
+      rows: |
+        issue_id,basis,fresh_value,sold_value,price,missing_reason,as_of_timestamp
+        1,shares,30,10,,,2026-12-27 09:00+05:30
+        2,rupees,900,100,,,2026-12-27 09:00+05:30
+        3,price,1000,3000,200,,2026-12-30 11:00+05:30
+        4,price,1000,,,price_not_announced,2026-12-30 11:00+05:30
+        5,,,,,no_offer_document,2026-12-01 11:00+05:30

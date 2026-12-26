@@ -221,6 +221,17 @@ def test_the_two_steps_share_no_model() -> None:
     assert crossing == set()
 
 
+def test_every_table_of_public_issues_is_read_as_of_a_date() -> None:
+    """A past day is then read as it stood, whatever was learned since."""
+    nodes = json.loads(dbt_project.manifest_path.read_text())["nodes"].values()
+    staged = {
+        node["name"]: node["raw_code"] for node in nodes if node["name"].startswith("stg_ipo_")
+    }
+
+    assert len(staged) == 8
+    assert [name for name, code in staged.items() if 'var("as_of_date"' not in code] == []
+
+
 def test_a_public_issue_failing_its_tests_only_warns() -> None:
     manifest = json.loads(dbt_project.manifest_path.read_text())
     severities = {
