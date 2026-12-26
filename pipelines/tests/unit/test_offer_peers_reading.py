@@ -107,6 +107,9 @@ def test_a_peer_that_made_a_loss_has_no_ratio() -> None:
         ({3: "22.002"}, "its ratio is not printed: '22.002'"),
         ({4: "300.00"}, "too far apart"),
         ({4: "20.00"}, "too far apart"),
+        ({2: "$1,100.00"}, "its price is not printed: '$1,100.00'"),
+        ({3: "(22.00)"}, "does not make the ratio printed: (22.00)"),
+        ({3: "21.4"}, "does not make the ratio printed: 21.4"),
     ],
 )
 def test_a_peer_that_contradicts_itself_costs_itself_alone(
@@ -267,16 +270,21 @@ def test_a_second_table_has_to_say_where_its_peers_begin(above: Table) -> None:
 @pytest.mark.parametrize(
     ("printed", "name"),
     [
-        ("CreditAcces s Grameen Limited", "CreditAccess Grameen Limited"),
-        ("N R Agarwal Industries Limited(1)(2)", "N R Agarwal Industries Limited"),
-        ("First Limited(), (a)", "First Limited"),
-        ("Seshasayee Paper and Boards Limite d", "Seshasayee Paper and Boards Limited"),
-        ("Diamond Infrastruct ure Limited", "Diamond Infrastructure Limited"),
-        ("Data Patterns (India) Limited*", "Data Patterns (India) Limited"),
+        ("CreditAcces\ns Grameen Limited", "CreditAccess Grameen Limited"),
+        ("Seshasayee Paper\nand Boards Limite\nd", "Seshasayee Paper and Boards Limited"),
+        ("Diamond Infrastruct\nure Limited", "Diamond Infrastructure Limited"),
+        ("N R Agarwal\nIndustries Limited(1)(2)", "N R Agarwal Industries Limited"),
+        ("First\nLimited(), (a)", "First Limited"),
+        ("Data Patterns\n(India) Limited*", "Data Patterns (India) Limited"),
+        ("Nelco\nlimited", "Nelco limited"),
+        ("Life Insurance\ncorporation of India", "Life Insurance corporation of India"),
     ],
 )
 def test_a_name_is_read_without_its_breaks_and_footnotes(printed: str, name: str) -> None:
-    assert names(read((HEADINGS, BEGIN, (printed.replace(" ", "\n", 1), *FIRST[1:])))) == [name]
+    """A word is whole where the document prints it so elsewhere."""
+    elsewhere = "CreditAccess Grameen, Diamond Infrastructure Limited"
+
+    assert names(read((HEADINGS, BEGIN, (printed, *FIRST[1:])), words=elsewhere)) == [name]
 
 
 @pytest.mark.parametrize(
@@ -376,12 +384,16 @@ def test_the_first_row_of_a_page_is_not_taken_for_a_heading(first: Sequence[str]
 
 
 def test_the_rest_of_a_name_beside_a_word_refuses_its_neighbours() -> None:
-    headings = (HEADINGS[0], "Standalone or consolidated", *HEADINGS[2:])
+    headings = (HEADINGS[0], "Group or\nalone", *HEADINGS[2:])
     rest = ("Infrastructure Limited", "dated", "", "", "", "", "")
 
-    reading = read((headings, BEGIN, FIRST), (headings, rest, SECOND))
-    assert names(reading) == []
-    assert len(reading.refused) == 3
+    reading = read((headings, BEGIN, SECOND, FIRST), (headings, rest, LOSS))
+    assert names(reading) == ["Second Limited"]
+    assert [name for name, _ in reading.refused] == [
+        "First Limited",
+        "Infrastructure Limited",
+        "Third Limited",
+    ]
 
 
 def test_the_rest_of_a_name_alone_on_a_page_refuses_the_row_before() -> None:
@@ -446,3 +458,72 @@ def test_a_table_wider_than_the_headings_is_not_taken_for_their_rest() -> None:
 
     assert names(reading) == ["First Limited"]
     assert [name for name, _ in reading.refused] == ["a table on page 2"]
+
+
+@pytest.mark.parametrize(
+    ("changed", "printed"),
+    [
+        ({2: "Rs. 1,100.00", 3: "22.00x"}, ("1,100.00", "22.00")),
+        ({3: "22.0"}, ("1,100.00", "22.0")),
+        ({3: "21.8"}, ("1,100.00", "21.8")),
+        ({2: "1,100", 3: "22"}, ("1,100", "22")),
+        ({3: "22.00$"}, ("1,100.00", "22.00")),
+    ],
+)
+def test_a_figure_is_read_without_what_stands_around_it(
+    changed: dict[int, str], printed: tuple[str, str]
+) -> None:
+    row = tuple(changed.get(at, cell) for at, cell in enumerate(FIRST))
+
+    peer = read((HEADINGS, BEGIN, row)).peers[0]
+    assert (peer.price, peer.ratio) == printed
+
+
+@pytest.mark.parametrize(
+    ("ratio", "kept"), [("NM", None), ("Negative", None), ("(224.92)", "(224.92)")]
+)
+def test_a_loss_can_state_its_ratio_in_other_ways(ratio: str, kept: str | None) -> None:
+    peer = read((HEADINGS, BEGIN, (*LOSS[:3], ratio, *LOSS[4:]))).peers[0]
+
+    assert (peer.name, peer.ratio) == ("Third Limited", kept)
+
+
+def test_a_heading_in_one_cell_refuses_every_row_beneath_it() -> None:
+    abroad = ("International", "", "", "", "", "", "")
+    third = ("Fourth Limited", *FIRST[1:])
+
+    reading = read((HEADINGS, BEGIN, SECOND, FIRST, abroad, LOSS, third))
+    assert names(reading) == ["Second Limited"]
+    assert reading.refused[-1] == ("Fourth Limited", "it stands under 'International'")
+
+
+def test_the_rest_of_a_name_in_two_cells_alone_on_a_page_refuses_the_row_before() -> None:
+    headings = (HEADINGS[0], "Group or\nalone", *HEADINGS[2:])
+    rest = ("Infrastructure Limited", "dated", "", "", "", "", "")
+
+    assert names(read((headings, BEGIN, SECOND, FIRST), (rest,))) == ["Second Limited"]
+
+
+def test_the_heading_of_the_next_table_is_not_the_rest_of_a_name() -> None:
+    for heading in ([("Name of", *[""] * 6)], [("Key figures", *[""] * 6), ("Revenue", *[""] * 6)]):
+        reading = read((HEADINGS, BEGIN, FIRST), heading)
+        assert (names(reading), reading.refused) == (["First Limited"], [])
+
+
+@pytest.mark.parametrize("across", ["Consolidated", "Listed peers (Consolidated)"])
+def test_a_row_that_says_what_the_figures_are_opens_no_other_group(across: str) -> None:
+    said = (across, None, None, None, None, None, None)
+
+    assert names(read((HEADINGS, BEGIN, said, FIRST))) == ["First Limited"]
+
+
+def test_peers_can_follow_a_company_without_a_price() -> None:
+    """No row says where they begin, and the company is the one whose shares are not traded."""
+    offered = ("Our Company", "5", "122.00", "20.00", "6.10", "6.10", "30.00")
+
+    assert names(read((HEADINGS, ISSUER, FIRST, SECOND), words="Its peers")) == [
+        "First Limited",
+        "Second Limited",
+    ]
+    with pytest.raises(UntrustedPeers, match="not drawn as a table"):
+        read((HEADINGS, offered, FIRST, SECOND), words="Its peers")
