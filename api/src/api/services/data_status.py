@@ -11,11 +11,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db.database import Database
+from api.services.flow_runs_under_way import run_under_way
 from api.services.market_reads import read_marts
 from api.services.trading_days import PUBLISHED
 
 if TYPE_CHECKING:
     from api.services.flow_run_estimates import Duration
+    from api.services.flow_run_progress import Stage
 
 INDIA = ZoneInfo("Asia/Kolkata")
 
@@ -45,7 +47,7 @@ LAST_RUN = text(
 # The request waiting or running; the flows take one at a time.
 ACTIVE_REQUEST = text(
     "select id, flow, first_day, last_day, status, cancel_requested_at is not null as is_cancelling,"
-    " requested_at, started_at from flow_request where status in ('requested', 'started')"
+    " requested_at, started_at, run_id from flow_request where status in ('requested', 'started')"
     " order by id desc limit 1"
 )
 # Runs of the bootstrap end on different days, the older years last.
@@ -110,16 +112,20 @@ class LastRun:
 
 @dataclass(frozen=True)
 class RunningSync:
-    """The request waiting or running: requested, running or cancelling, its days, and while it
-    runs the stage it is in and the time left."""
+    """The sync or history load waiting or running, however it was started: requested, running or
+    cancelling, its days, and its stages with the time left. One started outside the application
+    has no request."""
 
-    request_id: int
+    request_id: int | None
+    run_id: str | None
+    started_by: str
     flow: str
     first_day: date
     last_day: date
     status: str
     requested_at: datetime
     started_at: datetime | None
+    stages: tuple["Stage", ...]
     current_stage: str | None
     time_left: "Duration | None"
 
@@ -183,7 +189,7 @@ async def resolve_data_status(transaction: AsyncSession, now: datetime) -> DataS
     published_day = (await transaction.execute(PUBLISHED)).one_or_none()
     published = published_day.trade_date if published_day else None
     # The progress read builds on the estimates, which read this module's clock.
-    from api.services import flow_run_progress
+    from api.services.flow_run_progress import stage_of
 
     venues = tuple(
         VenueDay(row.venue, row.trade_date, row.is_complete, row.bars)
@@ -192,23 +198,9 @@ async def resolve_data_status(transaction: AsyncSession, now: datetime) -> DataS
     run = (await transaction.execute(LAST_RUN)).one_or_none()
     last_run = None
     if run is not None:
-        stages = sorted({flow_run_progress.stage_of(step) for step in run.failed_steps})
+        stages = sorted({stage_of(step) for step in run.failed_steps})
         last_run = LastRun(**run._asdict(), failed_stages=stages)
-    running = None
-    active = (await transaction.execute(ACTIVE_REQUEST)).one_or_none()
-    if active is not None:
-        progress = await flow_run_progress.resolve_progress(transaction, active.id)
-        running = RunningSync(
-            request_id=active.id,
-            flow=active.flow,
-            first_day=active.first_day,
-            last_day=active.last_day,
-            status=progress.status if progress else "requested",
-            requested_at=active.requested_at,
-            started_at=active.started_at,
-            current_stage=progress.current_stage if progress else None,
-            time_left=progress.time_left if progress else None,
-        )
+    running = await running_sync(transaction)
 
     stale_since = None
     if published is not None and published < last_day_due(now):
@@ -239,6 +231,48 @@ async def resolve_data_status(transaction: AsyncSession, now: datetime) -> DataS
         days_never_asked=never_asked,
         running=running,
         issue_captures=await issue_captures(transaction, now),
+    )
+
+
+async def running_sync(transaction: AsyncSession) -> RunningSync | None:
+    """The application's request waiting or running, else a run started outside it."""
+    from api.services.flow_run_progress import resolve_progress, resolve_stages
+
+    active = (await transaction.execute(ACTIVE_REQUEST)).one_or_none()
+    if active is not None:
+        progress = await resolve_progress(transaction, active.id)
+        return RunningSync(
+            request_id=active.id,
+            run_id=active.run_id,
+            started_by="request",
+            flow=active.flow,
+            first_day=active.first_day,
+            last_day=active.last_day,
+            status=progress.status if progress else "requested",
+            requested_at=active.requested_at,
+            started_at=active.started_at,
+            stages=progress.stages if progress else (),
+            current_stage=progress.current_stage if progress else None,
+            time_left=progress.time_left if progress else None,
+        )
+    run = await run_under_way(transaction)
+    if run is None:
+        return None
+    is_running = run.started_at is not None
+    stages, current, time_left = await resolve_stages(transaction, run.flow, run.run_id, is_running)
+    return RunningSync(
+        request_id=None,
+        run_id=run.run_id,
+        started_by=run.started_by,
+        flow=run.flow,
+        first_day=run.first_day,
+        last_day=run.last_day,
+        status="running" if is_running else "requested",
+        requested_at=run.queued_at,
+        started_at=run.started_at,
+        stages=stages,
+        current_stage=current,
+        time_left=time_left,
     )
 
 

@@ -123,6 +123,27 @@ def stages_of(
     return tuple(stages), current
 
 
+async def resolve_stages(
+    transaction: AsyncSession, flow: str, run_id: str | None, is_running: bool
+) -> tuple[tuple[Stage, ...], str | None, Duration | None]:
+    """Each stage of a run, the one running now, and the time left while it runs."""
+    finished = {
+        step: outcome for step, outcome in await transaction.execute(STEPS, {"run": run_id})
+    }
+    planned = {step for (step,) in await transaction.execute(PLAN, {"flow": flow})}
+    stages, current = stages_of(planned, finished, is_running)
+    if not is_running:
+        return stages, current, None
+    medians = {
+        row.step: float(row.seconds)
+        for row in await transaction.execute(STEP_MEDIANS, {"flow": flow, "runs": MEASURED_RUNS})
+    }
+    if not medians:
+        return stages, current, None
+    remaining = sum(medians.get(step, 0.0) for step in planned - set(finished))
+    return stages, current, Duration(round(remaining))
+
+
 async def resolve_progress(transaction: AsyncSession, request_id: int) -> Progress | None:
     request = (await transaction.execute(REQUEST, {"id": request_id})).one_or_none()
     if request is None:
@@ -132,23 +153,8 @@ async def resolve_progress(transaction: AsyncSession, request_id: int) -> Progre
     # A run still going has no record yet; one that ended is read from its record.
     newest = runs[-1].run_id if runs else None
     run_id = request.run_id if request.status == "started" else newest or request.run_id
-    finished = {
-        step: outcome for step, outcome in await transaction.execute(STEPS, {"run": run_id})
-    }
-    planned = {step for (step,) in await transaction.execute(PLAN, {"flow": request.flow})}
     is_running = status in ("running", "cancelling") and request.status == "started"
-    stages, current = stages_of(planned, finished, is_running)
-    time_left = None
-    if is_running:
-        medians = {
-            row.step: float(row.seconds)
-            for row in await transaction.execute(
-                STEP_MEDIANS, {"flow": request.flow, "runs": MEASURED_RUNS}
-            )
-        }
-        if medians:
-            remaining = sum(medians.get(step, 0.0) for step in planned - set(finished))
-            time_left = Duration(round(remaining))
+    stages, current, time_left = await resolve_stages(transaction, request.flow, run_id, is_running)
     fetches = await resolve_fetches(transaction, request_id)
     return Progress(status, stages, current, time_left, fetches)
 

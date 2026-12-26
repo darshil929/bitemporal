@@ -115,6 +115,9 @@ const RUNNING: DataStatus = {
   state: "updating",
   running: {
     request_id: 7,
+    run_id: "run-7",
+    started_by: "request",
+    stages: [],
     flow: "sync",
     first_day: "2026-10-04",
     last_day: "2026-10-10",

@@ -53,6 +53,11 @@ REQUEST = (
     "insert into flow_request (flow, first_day, last_day, requested_by, status, started_at, run_id)"
     " select 'sync', '2026-10-04', '2026-10-10', id, %s, %s, 'live' from app_user"
 )
+UNDER_WAY = (
+    "insert into flow_run_under_way (run_id, flow, first_day, last_day, started_by, queued_at,"
+    " started_at, seen_at) values (%s, 'sync', '2026-10-04', '2026-10-10', %s,"
+    " '2026-10-10 08:00+00', %s, now() - %s * interval '1 minute')"
+)
 STEP = (
     "insert into flow_run_step (run_id, step, started_at, ended_at, outcome)"
     " values (%s, %s, now(), now() + %s * interval '1 second', 'succeeded')"
@@ -128,6 +133,12 @@ class Status:
         ran = None if outcome == "missed" else due
         detail = "bse book: refused" if outcome == "failed" else None
         self.execute(CAPTURE, (issue, due, ran, outcome, detail, recorded or due))
+
+    def under_way(
+        self, run: str, by: str = "command_line", started: str | None = None, seen: int = 0
+    ) -> None:
+        """A run the flows last found unfinished `seen` minutes ago."""
+        self.execute(UNDER_WAY, (run, by, started, seen))
 
     async def read(self, signed_in: bool = True) -> httpx.Response:
         async with self.start_api(self.settings) as api:
@@ -314,12 +325,15 @@ async def test_a_waiting_request_makes_the_data_updating(status: Status) -> None
     assert isinstance(shown["running"]["request_id"], int)
     assert shown["running"] | {"request_id": None, "requested_at": None} == {
         "request_id": None,
+        "run_id": "live",
+        "started_by": "request",
         "flow": "sync",
         "first_day": "2026-10-04",
         "last_day": "2026-10-10",
         "status": "requested",
         "requested_at": None,
         "started_at": None,
+        "stages": [],
         "current_stage": None,
         "time_left": None,
     }
@@ -344,6 +358,71 @@ async def test_a_running_sync_names_its_stage_and_the_time_left(status: Status) 
     status.execute("drop table mart_fetch_attempts")
     assert (running["status"], running["current_stage"]) == ("running", "models")
     assert running["time_left"] == {"seconds": 700, "minutes": 12}
+
+
+@pytest.mark.parametrize("by", ["command_line", "schedule"])
+async def test_a_sync_started_outside_the_application_shows_like_a_requested_one(
+    status: Status, by: str
+) -> None:
+    status.published("2026-10-09")
+    status.run("2026-10-09 16:01:00+00")
+    for step, seconds in (("bse_bhavcopy", 20), ("dbt_models", 700)):
+        status.execute(STEP, ("2026-10-09 16:01:00+00", step, seconds))
+    status.under_way("terminal", by, started="2026-10-10 08:00:02+00")
+    status.execute(STEP, ("terminal", "bse_bhavcopy", 18))
+
+    shown = (await status.read()).json()
+
+    assert shown["state"] == "updating"
+    assert shown["running"] == {
+        "request_id": None,
+        "run_id": "terminal",
+        "started_by": by,
+        "flow": "sync",
+        "first_day": "2026-10-04",
+        "last_day": "2026-10-10",
+        "status": "running",
+        "requested_at": "2026-10-10T08:00:00Z",
+        "started_at": "2026-10-10T08:00:02Z",
+        "stages": [
+            {"stage": "prices", "state": "done"},
+            {"stage": "models", "state": "running"},
+        ],
+        "current_stage": "models",
+        "time_left": {"seconds": 700, "minutes": 12},
+    }
+
+
+async def test_a_run_in_the_queue_waits_behind_the_one_started(status: Status) -> None:
+    status.under_way("queued", "schedule")
+    waiting = (await status.read()).json()["running"]
+    status.under_way("terminal", started="2026-10-10 08:30+00")
+
+    assert (waiting["run_id"], waiting["status"], waiting["started_at"]) == (
+        "queued",
+        "requested",
+        None,
+    )
+    assert (await status.read()).json()["running"]["run_id"] == "terminal"
+
+
+async def test_a_run_that_ended_or_was_lost_sight_of_is_not_running(status: Status) -> None:
+    """The launcher records a run before the flows next look, and a stopped daemon looks no more."""
+    status.run("2026-10-09 16:01:00+00")
+    status.under_way("2026-10-09 16:01:00+00", started="2026-10-09 16:01+00")
+    status.under_way("lost", started="2026-10-10 08:00+00", seen=6)
+    ended = (await status.read()).json()["running"]
+    status.under_way("seen", started="2026-10-10 08:00+00", seen=4)
+
+    assert ended is None
+    assert (await status.read()).json()["running"]["run_id"] == "seen"
+
+
+async def test_the_application_s_own_request_is_shown_by_its_request(status: Status) -> None:
+    status.execute(REQUEST, ("requested", None))
+    status.under_way("live", "request", started="2026-10-10 08:00+00")
+
+    assert isinstance((await status.read()).json()["running"]["request_id"], int)
 
 
 async def test_a_failure_or_staleness_outranks_a_sync_running(

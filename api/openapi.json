@@ -485,7 +485,7 @@
         "type": "object"
       },
       "DataStatusResponse": {
-        "description": "How current the market data is: `unknown` with no run recorded and none running; else the\nfirst that applies: `failed` when the last run failed; `stale` when a weekday after the day the\npages show has ended without figures and its files were due by 07:30 India time the next\nmorning, a weekday both venues' price files answered not published excepted; `updating` while a\nrequest waits or runs; else `fresh`. The state is of the market data alone; `issue_captures` is\nnull until a capture of a public issue has been due.",
+        "description": "How current the market data is: `unknown` with no run recorded and none running; else the\nfirst that applies: `failed` when the last run failed; `stale` when a weekday after the day the\npages show has ended without figures and its files were due by 07:30 India time the next\nmorning, a weekday both venues' price files answered not published excepted; `updating` while a\nsync or history load waits or runs, however it was started; else `fresh`. The state is of the market data alone; `issue_captures` is\nnull until a capture of a public issue has been due.",
         "properties": {
           "days_never_asked": {
             "title": "Days Never Asked",
@@ -3236,7 +3236,7 @@
         "type": "object"
       },
       "RunningSyncResponse": {
-        "description": "The request waiting or running, its days, and while it runs the stage and the time left.",
+        "description": "The sync or history load waiting or running, however it was started, with its days and its\nstages, and while it runs the stage and the time left. `request_id` is null for one started\noutside the application, which is shown within about 30 seconds of its start; `run_id` is null\nuntil the run exists.",
         "properties": {
           "current_stage": {
             "anyOf": [
@@ -3278,13 +3278,38 @@
             "type": "string"
           },
           "request_id": {
-            "title": "Request Id",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
           },
           "requested_at": {
             "format": "date-time",
             "title": "Requested At",
             "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/StageResponse"
+            },
+            "title": "Stages",
+            "type": "array"
           },
           "started_at": {
             "anyOf": [
@@ -3297,6 +3322,15 @@
               }
             ],
             "title": "Started At"
+          },
+          "started_by": {
+            "enum": [
+              "request",
+              "schedule",
+              "command_line"
+            ],
+            "title": "Started By",
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -3320,12 +3354,15 @@
         },
         "required": [
           "request_id",
+          "run_id",
+          "started_by",
           "flow",
           "first_day",
           "last_day",
           "status",
           "requested_at",
           "started_at",
+          "stages",
           "current_stage",
           "time_left"
         ],

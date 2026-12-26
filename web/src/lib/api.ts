@@ -1077,7 +1077,7 @@ export interface components {
          *     first that applies: `failed` when the last run failed; `stale` when a weekday after the day the
          *     pages show has ended without figures and its files were due by 07:30 India time the next
          *     morning, a weekday both venues' price files answered not published excepted; `updating` while a
-         *     request waits or runs; else `fresh`. The state is of the market data alone; `issue_captures` is
+         *     sync or history load waits or runs, however it was started; else `fresh`. The state is of the market data alone; `issue_captures` is
          *     null until a capture of a public issue has been due.
          */
         DataStatusResponse: {
@@ -2094,7 +2094,10 @@ export interface components {
         };
         /**
          * RunningSyncResponse
-         * @description The request waiting or running, its days, and while it runs the stage and the time left.
+         * @description The sync or history load waiting or running, however it was started, with its days and its
+         *     stages, and while it runs the stage and the time left. `request_id` is null for one started
+         *     outside the application, which is shown within about 30 seconds of its start; `run_id` is null
+         *     until the run exists.
          */
         RunningSyncResponse: {
             /** Current Stage */
@@ -2115,14 +2118,23 @@ export interface components {
              */
             last_day: string;
             /** Request Id */
-            request_id: number;
+            request_id: number | null;
             /**
              * Requested At
              * Format: date-time
              */
             requested_at: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Stages */
+            stages: components["schemas"]["StageResponse"][];
             /** Started At */
             started_at: string | null;
+            /**
+             * Started By
+             * @enum {string}
+             */
+            started_by: "request" | "schedule" | "command_line";
             /**
              * Status
              * @enum {string}
