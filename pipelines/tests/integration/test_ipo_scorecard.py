@@ -30,7 +30,8 @@ def read(connection: psycopg.Connection, query: str, issue_id: int) -> list[tupl
 def scored(connection: psycopg.Connection, issue_id: int) -> tuple[Any, ...]:
     ((score, reason, summary),) = read(
         connection,
-        "select score, not_scored_reason, summary from mart_ipo_scorecard where issue_id = %s",
+        "select score, not_scored_reason, summary from mart_ipo_scorecard"
+        " where component = 'proceeds' and issue_id = %s",
         issue_id,
     )
     return score, reason, summary
@@ -115,7 +116,7 @@ def test_the_score_is_the_company_s_part_of_the_money(
     issue_models: psycopg.Connection,
     number: str,
     kind: str,
-    printed: dict[str, tuple[str, str | None]],
+    printed: dict[str | tuple[str, str], tuple[str, str | None]],
     score: int,
     summary: str,
 ) -> None:
@@ -138,7 +139,8 @@ def test_a_score_opens_to_each_input_with_its_page_and_words(
     assert read(
         issue_models,
         "select input, value, unit, source_id, document_kind, document_page, quote"
-        " from mart_ipo_scorecard_evidence where issue_id = %s order by input",
+        " from mart_ipo_scorecard_evidence where component = 'proceeds' and issue_id = %s"
+        " order by input",
         issue,
     ) == [
         (
@@ -177,7 +179,8 @@ def test_the_evidence_shows_the_measure_the_score_was_worked_out_in(
     assert scored(issue_models, issue)[0] == 75
     assert read(
         issue_models,
-        "select input, value, unit from mart_ipo_scorecard_evidence where issue_id = %s"
+        "select input, value, unit from mart_ipo_scorecard_evidence"
+        " where component = 'proceeds' and issue_id = %s"
         " order by input",
         issue,
     ) == [
@@ -204,7 +207,7 @@ def test_the_evidence_shows_the_measure_the_score_was_worked_out_in(
 )
 def test_an_input_missing_leaves_the_issue_not_scored_and_is_named(
     issue_models: psycopg.Connection,
-    printed: dict[str, tuple[str, str | None]] | None,
+    printed: dict[str | tuple[str, str], tuple[str, str | None]] | None,
     has_price: bool,
     reason: str,
     missing: list[str],
@@ -222,6 +225,6 @@ def test_an_input_missing_leaves_the_issue_not_scored_and_is_named(
     assert read(
         issue_models,
         "select input, missing_reason from mart_ipo_scorecard_evidence"
-        " where issue_id = %s and value is null order by input",
+        " where component = 'proceeds' and issue_id = %s and value is null order by input",
         issue,
     ) == [(name, reason) for name in missing]

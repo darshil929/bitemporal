@@ -1,4 +1,4 @@
--- Every figure behind a score, a missing one among them with its reason.
+-- Every figure behind a score, with the reason for one that is missing or that no score counts.
 with division as (
     select * from {{ ref('int_ipo_offer_division') }}
 ),
@@ -56,9 +56,12 @@ select
     issue_id,
     'proceeds' as component,
     input,
+    '' as item,
     value,
     unit,
+    null::date as period_date,
     missing_reason,
+    null as left_out_reason,
     source_id,
     document_id,
     document_kind,
@@ -71,9 +74,12 @@ select
     issue_id,
     'proceeds' as component,
     input,
+    '' as item,
     value,
     unit,
+    null as period_date,
     missing_reason,
+    null as left_out_reason,
     source_id,
     null as document_id,
     null as document_kind,
@@ -86,9 +92,12 @@ select
     issue_id,
     'proceeds' as component,
     input,
+    '' as item,
     null as value,
     null as unit,
+    null as period_date,
     missing_reason,
+    null as left_out_reason,
     null as source_id,
     null as document_id,
     null as document_kind,
@@ -96,3 +105,21 @@ select
     null as quote,
     read_at as as_of_timestamp
 from undocumented
+union all
+select
+    issue_id,
+    'valuation' as component,
+    input,
+    item,
+    value,
+    unit,
+    period_date,
+    missing_reason,
+    left_out_reason,
+    source_id,
+    document_id,
+    document_kind,
+    document_page,
+    quote,
+    read_at as as_of_timestamp
+from {{ ref('int_ipo_valuation_inputs') }}
