@@ -1,0 +1,45 @@
+version: 2
+
+models:
+  - name: int_ipo_offer_division
+    description: >
+      How the money each issue raises divides between the company and the holders who sell, with
+      the figures it is worked out from, or the reason it cannot be.
+    columns:
+      - name: issue_id
+        description: The issue.
+        data_tests: [not_null, unique]
+      - name: board
+        description: mainboard or sme.
+      - name: document_id
+        description: The latest offer document. Absent where none has been read.
+      - name: document_kind
+        description: drhp, rhp or prospectus.
+      - name: document_source_id
+        description: Where it was published.
+      - name: document_read_at
+        description: When its offer was read, or the document where the offer was not.
+      - name: basis
+        description: >
+          What the two parts are compared in: rupees or shares where both are stated in it, else
+          price, the shares of one being taken at a price beside the rupees of the other.
+      - name: fresh_value
+        description: What the company raises, in that measure.
+      - name: sold_value
+        description: What the holders sell, in that measure.
+      - name: price
+        description: >
+          The top of the price band, or the one price of an issue without a band, where the basis
+          needs one.
+      - name: price_source_id
+        description: The source of that price.
+      - name: price_observed_at
+        description: When that price was read.
+      - name: company_share
+        description: The company's part of the whole, as a fraction of 1.
+      - name: missing_reason
+        description: >
+          Why there is none: no_offer_document, none having been read, the source of them holding
+          those of the main board alone; offer_not_read; or price_not_announced.
+      - name: as_of_timestamp
+        description: When the latest of the figures was read.
