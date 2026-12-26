@@ -32,11 +32,13 @@ import {
 import { OUTCOME_WORDS } from "@/lib/run-history";
 import {
   ADMIN_ONLY,
+  END_NOT_RECORDED,
   estimateBasis,
   estimateHeadline,
   estimateRows,
   estimateSplit,
   type FlowRequest,
+  HOLDS_OTHERS_BACK,
   INDIA_TIME,
   memberLine,
   NOTHING_STARTED,
@@ -45,7 +47,10 @@ import {
   refusalFacts,
   refusalSentence,
   requestLine,
+  type Running,
+  runLine,
   STAGE_LABELS,
+  stageRows,
   START_FAILED,
   type SyncEstimate,
 } from "@/lib/sync-requests";
@@ -164,7 +169,7 @@ export function RequestBody({
     </StatusLine>
   );
   if (request.status === "finished") {
-    return <RunResult request={request} fallback={line} />;
+    return <RunResult runId={request.runs.at(-1)?.run_id} fallback={line} />;
   }
   return (
     <>
@@ -187,12 +192,47 @@ export function RequestBody({
   );
 }
 
-// A finished request's run as recorded: its outcome and times, then its report.
+// A run started outside the application: how it stands while it goes, then its report as recorded.
+export function RunBody({
+  run,
+  isUnderWay,
+}: Readonly<{ run: Running; isUnderWay: boolean }>) {
+  if (!isUnderWay) {
+    return (
+      <RunResult
+        runId={run.run_id}
+        fallback={
+          <p className="text-cell leading-normal text-text-muted">
+            {END_NOT_RECORDED}
+          </p>
+        }
+      />
+    );
+  }
+  return (
+    <>
+      <StatusLine
+        pill={
+          <StatusPill icon={Clock}>
+            {run.started_at === null ? "Queued" : "Running"}
+          </StatusPill>
+        }
+      >
+        {runLine(run)}
+      </StatusLine>
+      <ProgressList rows={stageRows(run)} />
+      <p className="text-cell leading-normal text-text-muted">
+        {HOLDS_OTHERS_BACK}
+      </p>
+    </>
+  );
+}
+
+// A finished run as recorded: its outcome and times, then its report.
 function RunResult({
-  request,
+  runId,
   fallback,
-}: Readonly<{ request: FlowRequest; fallback: ReactNode }>) {
-  const runId = request.runs.at(-1)?.run_id;
+}: Readonly<{ runId?: string | null; fallback: ReactNode }>) {
   const history = apiQueries.useQuery("get", "/data/runs", undefined, {
     staleTime: 0,
   });
@@ -256,16 +296,24 @@ export function SyncDialog({
 }>) {
   const queryClient = useQueryClient();
   const [requestId, setRequestId] = useState<number | null>(null);
+  const [run, setRun] = useState<Running | null>(null);
   const [range, setRange] = useState<Range | null>(null);
   const [rangeError, setRangeError] = useState<string>();
   const [isStarting, setIsStarting] = useState(false);
   const [startRefusal, setStartRefusal] = useState<string | null>(null);
-  const runningId = status?.running?.request_id ?? null;
-  // A request waiting or running when the dialog opens stays shown once it ends.
-  if (open && isAdmin && requestId === null && runningId !== null) {
-    setRequestId(runningId);
+  const running = status?.running ?? null;
+  // A sync waiting or running when the dialog opens stays shown once it ends: by its request, or
+  // as last read where it was started outside the application.
+  if (open && isAdmin && requestId === null && running !== null) {
+    if (running.request_id !== null) setRequestId(running.request_id);
+    else if (running !== run) setRun(running);
   }
-  const isEstimate = isAdmin && requestId === null;
+  // The address can say open for a moment after Close, so what it held is let go once closed.
+  if (!open && (requestId !== null || run !== null)) {
+    setRequestId(null);
+    setRun(null);
+  }
+  const isEstimate = isAdmin && requestId === null && run === null;
   const estimate = apiQueries.useQuery(
     "get",
     "/data/sync/estimate",
@@ -293,6 +341,7 @@ export function SyncDialog({
 
   function close() {
     setRequestId(null);
+    setRun(null);
     setRange(null);
     setRangeError(undefined);
     setStartRefusal(null);
@@ -331,13 +380,13 @@ export function SyncDialog({
   const shownRequest = request.data;
   const publishedDay = status?.published_day ?? null;
   const runningStage =
-    status?.running?.request_id === requestId
-      ? status.running.current_stage
-      : null;
+    running && running.request_id === requestId ? running.current_stage : null;
+  const shownDays = requestId === null ? run : shownRequest;
   const subtitle = isEstimate
     ? SUBTITLE
-    : shownRequest &&
-      formatDayRange(shownRequest.first_day, shownRequest.last_day);
+    : shownDays
+      ? formatDayRange(shownDays.first_day, shownDays.last_day)
+      : undefined;
 
   return (
     <Dialog
@@ -394,6 +443,8 @@ export function SyncDialog({
           request={shownRequest}
           context={{ stage: runningStage, publishedDay }}
         />
+      ) : run !== null ? (
+        <RunBody run={run} isUnderWay={running?.run_id === run.run_id} />
       ) : data && shown ? (
         <>
           <fieldset className="flex flex-col gap-1.5">

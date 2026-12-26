@@ -19,8 +19,8 @@ export function AppShell({
           Bitemporal
         </span>
         <ShellNavigation />
-        <div className="ml-auto flex items-center gap-2.5">
-          <InstrumentSearch shortcutKey="/" className="w-70" />
+        <div className="ml-auto flex min-w-0 items-center gap-2.5">
+          <InstrumentSearch shortcutKey="/" className="w-70 min-w-0" />
           <DataStatusPill isAdmin={person.role === "admin"} />
           <Suspense>
             <SyncButton isAdmin={person.role === "admin"} />

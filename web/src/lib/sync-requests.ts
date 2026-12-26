@@ -13,7 +13,7 @@ import {
   formatShortDateTime,
 } from "@/lib/format";
 
-type Running = components["schemas"]["RunningSyncResponse"];
+export type Running = components["schemas"]["RunningSyncResponse"];
 type Stage = NonNullable<Running["current_stage"]>;
 type Duration = components["schemas"]["DurationResponse"];
 export type SyncEstimate = components["schemas"]["SyncEstimateResponse"];
@@ -33,6 +33,10 @@ export const ADMIN_ONLY = "Only an admin starts a sync";
 export const INDIA_TIME = "Times in India time";
 export const START_FAILED = "The sync could not be requested. Try again.";
 export const CANCEL_FAILED = "The sync could not be cancelled. Try again.";
+export const HOLDS_OTHERS_BACK =
+  "No other sync starts until this one ends. It was not started here, so it cannot be cancelled here.";
+export const END_NOT_RECORDED =
+  "This sync is no longer seen running, and its result is not recorded yet.";
 export const NOTHING_STARTED =
   "Nothing was started and nothing changed. The request is kept with its reason.";
 
@@ -70,7 +74,8 @@ export function syncButtonText(running: Running | null): string {
     return isHistory ? "Cancelling history load" : "Cancelling sync";
   }
   if (running.status === "requested") {
-    return isHistory ? "History load requested" : "Sync requested";
+    const state = running.request_id === null ? "queued" : "requested";
+    return `${isHistory ? "History load" : "Sync"} ${state}`;
   }
   const stage = running.current_stage && STAGE_WORDS[running.current_stage];
   const left =
@@ -206,6 +211,16 @@ export function requestLine(
   return `${days}. Started ${formatDateTime(request.started_at)}, requested${by}.`;
 }
 
+/** A run started outside the application: its days, when it started or was queued, and by what. */
+export function runLine(running: Running): string {
+  const [state, moment] =
+    running.started_at === null
+      ? ["Queued", running.requested_at]
+      : ["Started", running.started_at];
+  const starter = STARTER_WORDS[running.started_by] ?? "";
+  return `${state}${starter} ${formatDateTime(moment)}.`;
+}
+
 /** What a member reads in place of the range: the day the pages show, and any sync running. */
 export function memberLine(status: DataStatus): string {
   const running = status.running;
@@ -217,7 +232,10 @@ export function memberLine(status: DataStatus): string {
 }
 
 /** Each stage of a run as it stands, the one running with the time left by the last runs' medians. */
-export function stageRows({ stages, time_left }: RunProgress): ProgressRow[] {
+export function stageRows({
+  stages,
+  time_left,
+}: Pick<RunProgress, "stages" | "time_left">): ProgressRow[] {
   return stages.map(({ stage, state }) => ({
     key: stage,
     label: STAGE_LABELS[stage],

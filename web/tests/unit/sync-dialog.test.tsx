@@ -1,3 +1,4 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -11,6 +12,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { QueryProvider } from "@/components/layout/QueryProvider";
 import { SyncButton } from "@/components/layout/SyncButton";
 import type { DataStatus } from "@/lib/data-status";
+import { createQueryClient } from "@/lib/query";
 import type { RecordedRun } from "@/lib/run-history";
 import type { FlowRequest, SyncEstimate } from "@/lib/sync-requests";
 
@@ -434,6 +436,127 @@ test("while a sync runs the button names its stage and time left, and opens the 
     "Fri 9 Oct 20264,6832,3474,651Pending",
     "Sat 10 Oct 2026Not publishedNot publishedNot publishedFailed",
   ]);
+});
+
+// The same sync started from the command line, which has no request.
+const TERMINAL: DataStatus = {
+  ...RUNNING,
+  running: {
+    ...(RUNNING.running as NonNullable<DataStatus["running"]>),
+    request_id: null,
+    run_id: "terminal",
+    started_by: "command_line",
+    stages: [
+      { stage: "prices", state: "done" },
+      { stage: "models", state: "running" },
+    ],
+  },
+};
+
+test("a sync started from the command line opens as it goes, with no Start or Cancel", async () => {
+  answering(TERMINAL);
+  showButton(true);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Syncing, models, about 14 min left",
+    }),
+  );
+
+  const dialog = await screen.findByRole("dialog", { name: "Sync" });
+  expect(
+    within(dialog).getByText(
+      "Started from the command line 10 Oct 2026, 20:59.",
+    ),
+  ).toBeTruthy();
+  expect(within(dialog).getByText("4 to 10 Oct 2026")).toBeTruthy();
+  expect(
+    within(dialog)
+      .getAllByRole("listitem")
+      .map((item) => item.getAttribute("data-state")),
+  ).toEqual(["done", "running"]);
+  expect(within(dialog).queryByRole("button", { name: "Start" })).toBeNull();
+  expect(
+    within(dialog).queryByRole("button", { name: "Cancel sync" }),
+  ).toBeNull();
+});
+
+test("a sync started elsewhere stays shown once it ends, until its report is recorded", async () => {
+  answering(TERMINAL);
+  const client = createQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <SyncButton isAdmin />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /^Syncing/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Sync" });
+
+  answering(IDLE, {
+    "GET /data/runs": [
+      200,
+      { runs: [], days_never_asked: [], published_instruments: 0 },
+    ],
+  });
+  await client.invalidateQueries();
+
+  expect(
+    await within(dialog).findByText(
+      "This sync is no longer seen running, and its result is not recorded yet.",
+    ),
+  ).toBeTruthy();
+  expect(within(dialog).queryByRole("button", { name: "Start" })).toBeNull();
+});
+
+test("a dialog opened by its address forgets a sync that ended once it is closed", async () => {
+  address.search = "sync=1";
+  answering(TERMINAL);
+  const client = createQueryClient();
+  const button = (
+    <QueryClientProvider client={client}>
+      <SyncButton isAdmin />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(button);
+  const dialog = await screen.findByRole("dialog", { name: "Sync" });
+  await within(dialog).findByText(/^Started from the command line/);
+
+  fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[1]);
+  address.search = "";
+  rerender(
+    <QueryClientProvider client={client}>
+      <SyncButton isAdmin />
+    </QueryClientProvider>,
+  );
+  answering(IDLE);
+  await client.invalidateQueries();
+  fireEvent.click(await screen.findByRole("button", { name: "Sync" }));
+
+  expect(await screen.findByRole("button", { name: "Start" })).toBeTruthy();
+});
+
+test("a member sees a sync running on a button that stays off", async () => {
+  answering(TERMINAL);
+  showButton(false);
+
+  expect(
+    (
+      await screen.findByRole("button", {
+        name: "Syncing, models, about 14 min left",
+      })
+    ).hasAttribute("disabled"),
+  ).toBe(true);
+});
+
+test("returning to the page reads the status again at once", async () => {
+  answering(IDLE);
+  showButton(true);
+  await screen.findByRole("button", { name: "Sync" });
+  await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
+
+  answering(TERMINAL);
+  window.dispatchEvent(new Event("visibilitychange"));
+
+  expect(await screen.findByRole("button", { name: /^Syncing/ })).toBeTruthy();
 });
 
 test("a member opening the dialog by its address reads why there is no Start", async () => {
