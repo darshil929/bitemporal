@@ -3,19 +3,36 @@
 Each model becomes its own asset, so the graph shows which table a number came from. Each table
 the models read is an asset of its own, run once every asset writing it has, so a run builds the
 models last.
+
+The models of public issues are a step of their own after the market's, which reads nothing of
+theirs: one that fails leaves the market's figures as they were built.
 """
 
 import signal
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from dagster import AssetExecutionContext, AssetKey, AssetsDefinition, MaterializeResult, asset
-from dagster_dbt import DbtCliInvocation, DbtCliResource, DbtProject, dbt_assets
+from dagster import (
+    AssetExecutionContext,
+    AssetKey,
+    AssetsDefinition,
+    AssetSpec,
+    MaterializeResult,
+    asset,
+)
+from dagster_dbt import (
+    DagsterDbtTranslator,
+    DbtCliInvocation,
+    DbtCliResource,
+    DbtProject,
+    dbt_assets,
+)
 from psycopg import sql
 
 from pipelines.config.settings import DatabaseSettings
+from pipelines.jobs import ISSUE_MODELS
 from pipelines.resources import Database
 
 DBT_DIR = Path(__file__).resolve().parents[4] / "dbt"
@@ -47,6 +64,12 @@ SOURCE_WRITERS: dict[str, list[AssetKey]] = {
     "source_schema_version": [REGISTRY],
     "ingestion_log": [BSE, NSE, *DELIVERY, *ACTIONS, *NAMES],
 }
+
+# The models of public issues.
+ISSUE_SELECTION = "tag:ipo"
+
+# A model of the market's step, which the issues' step waits for: dbt runs once at a time.
+MARKET_MODEL = AssetKey("mart_sources")
 
 # Folders dbt writes inside the project and never reads when parsing it.
 BUILD_FOLDERS = frozenset({"target", "logs", "dbt_packages"})
@@ -113,17 +136,20 @@ def table_asset(table: str, writers: list[AssetKey]) -> AssetsDefinition:
     return written
 
 
-def dbt_commands(target: str) -> list[list[str]]:
-    """Seeds and models one at a time, then every test in parallel.
+def model_commands(target: str) -> list[list[str]]:
+    """Models one at a time, then every test in parallel.
 
     Postgres replaces a view by renaming the old one and dropping it with every view built on it, so
     two views replaced at once lock the views they share in opposite orders and deadlock.
     """
     return [
-        ["seed", "--target", target, "--threads", "1"],
         ["run", "--target", target, "--threads", "1"],
         ["test", "--target", target],
     ]
+
+
+def dbt_commands(target: str) -> list[list[str]]:
+    return [["seed", "--target", target, "--threads", "1"], *model_commands(target)]
 
 
 def stop(process: subprocess.Popen[bytes]) -> None:
@@ -150,7 +176,29 @@ def stream(invocation: DbtCliInvocation) -> Iterator[Any]:
         stop(invocation.process)
 
 
-@dbt_assets(manifest=dbt_project.manifest_path, project=dbt_project)
+class IssueModels(DagsterDbtTranslator):
+    """The models of public issues in a group of their own, each after the market's models."""
+
+    def get_asset_spec(
+        self, manifest: Mapping[str, Any], unique_id: str, project: DbtProject | None
+    ) -> AssetSpec:
+        spec = super().get_asset_spec(manifest, unique_id, project)
+        return spec.replace_attributes(group_name=ISSUE_MODELS, deps=[*spec.deps, MARKET_MODEL])
+
+
+@dbt_assets(manifest=dbt_project.manifest_path, project=dbt_project, exclude=ISSUE_SELECTION)
 def dbt_models(context: AssetExecutionContext, dbt: DbtCliResource) -> Iterator[Any]:
     for command in dbt_commands(DatabaseSettings().data_env):
+        yield from stream(dbt.cli(command, context=context))
+
+
+@dbt_assets(
+    manifest=dbt_project.manifest_path,
+    project=dbt_project,
+    select=ISSUE_SELECTION,
+    name=ISSUE_MODELS,
+    dagster_dbt_translator=IssueModels(),
+)
+def ipo_models(context: AssetExecutionContext, dbt: DbtCliResource) -> Iterator[Any]:
+    for command in model_commands(DatabaseSettings().data_env):
         yield from stream(dbt.cli(command, context=context))

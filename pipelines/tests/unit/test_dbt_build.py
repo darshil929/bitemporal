@@ -6,10 +6,10 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from dagster import materialize
+from dagster import AssetsDefinition, materialize
 from dagster_dbt import DbtCliResource
 
-from pipelines.assets.transform.dbt import dbt_models, dbt_project
+from pipelines.assets.transform.dbt import dbt_models, dbt_project, ipo_models
 from pipelines.config.settings import DatabaseSettings
 
 
@@ -35,8 +35,9 @@ class Unreadable:
         raise KeyError("model.bitemporal.a_model_the_manifest_does_not_list")
 
 
+@pytest.mark.parametrize(("models", "seeds"), [(dbt_models, True), (ipo_models, False)])
 def test_views_are_replaced_one_at_a_time_before_the_tests_run(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, models: AssetsDefinition, seeds: bool
 ) -> None:
     """Two views replaced at once deadlock on the views built on both."""
     commands: list[list[str]] = []
@@ -47,12 +48,12 @@ def test_views_are_replaced_one_at_a_time_before_the_tests_run(
 
     monkeypatch.setattr(DbtCliResource, "cli", record)
 
-    result = materialize([dbt_models], resources={"dbt": DbtCliResource(project_dir=dbt_project)})
+    result = materialize([models], resources={"dbt": DbtCliResource(project_dir=dbt_project)})
 
     target = DatabaseSettings().data_env
     assert result.success
     assert commands == [
-        ["seed", "--target", target, "--threads", "1"],
+        *([["seed", "--target", target, "--threads", "1"]] if seeds else []),
         ["run", "--target", target, "--threads", "1"],
         ["test", "--target", target],
     ]

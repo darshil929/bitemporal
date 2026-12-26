@@ -9,19 +9,22 @@ from alembic.config import Config
 from dagster import (
     AssetCheckResult,
     AssetCheckSeverity,
+    AssetCheckSpec,
+    AssetSpec,
     DagsterInstance,
     DagsterRunStatus,
     MaterializeResult,
     asset,
     asset_check,
     materialize,
+    multi_asset,
 )
 from dagster._core.test_utils import create_run_for_test
 
 from fixtures.database import MIGRATION_SCHEMA
 from pipelines import flows
 from pipelines.flows import REQUEST_TAG, ROWS_FOUND, SCHEMA_TAG, record_finished_runs
-from pipelines.jobs import FLOW_TAG, RANGE_END, RANGE_START, SYNC
+from pipelines.jobs import FLOW_TAG, ISSUE_MODELS, RANGE_END, RANGE_START, SYNC
 
 OPTIONS = f"-csearch_path={MIGRATION_SCHEMA},public"
 RUN_TAGS = {FLOW_TAG: SYNC, RANGE_START: "2026-11-03", RANGE_END: "2026-11-09"}
@@ -116,6 +119,40 @@ def test_a_finished_run_is_recorded_once_with_its_steps(
         (f"bse_bhavcopy_{ONE_SIDED}", "succeeded", True),
         ("instrument_identity", "failed", True),
     ]
+
+
+def test_the_models_of_public_issues_failing_only_warn(
+    instance: DagsterInstance, connection: psycopg.Connection
+) -> None:
+    """A history load goes on to its older years only after a run in which no step failed."""
+
+    @asset(name="dbt_models")
+    def models() -> None:
+        return None
+
+    @multi_asset(
+        name=ISSUE_MODELS,
+        specs=[AssetSpec("mart_ipo_issues", deps=[models])],
+        check_specs=[AssetCheckSpec("unique_issue", asset="mart_ipo_issues")],
+    )
+    def issue_models() -> Iterator[AssetCheckResult]:
+        yield AssetCheckResult(passed=False, asset_key="mart_ipo_issues", check_name="unique_issue")
+        raise RuntimeError("a view could not be built")
+
+    tags = RUN_TAGS | {SCHEMA_TAG: MIGRATION_SCHEMA}
+    materialize([models, issue_models], instance=instance, tags=tags, raise_on_error=False)
+    record_finished_runs(instance, connection, MIGRATION_SCHEMA)
+
+    warned = ("unique_issue", "ipo_models step failed", "mart_ipo_issues not built")
+    assert connection.execute(
+        "select outcome, warned_checks, failed_checks, failed_steps, unmaterialized from flow_run"
+    ).fetchone() == (
+        "succeeded",
+        [{"name": name, "rows": None} for name in warned],
+        [],
+        [],
+        [],
+    )
 
 
 @pytest.mark.parametrize(

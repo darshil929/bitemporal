@@ -21,9 +21,15 @@ RANGE_END = "dagster/asset_partition_range_end"
 # A file published late, or not yet, is asked for again by the syncs of the following week.
 SYNC_DAYS = 7
 
+# The step that builds the models of public issues, and the group of them.
+ISSUE_MODELS = "ipo_models"
+
 # The groups the flows run: the exchanges' files, the tables they fill, the dbt models, which
-# Dagster places in the group named default, the daily features and the watchlist alerts.
-MARKET_ASSETS = AssetSelection.groups("ingestion", "market", "default", "features", "watchlist")
+# Dagster places in the group named default, those of public issues, the daily features and the
+# watchlist alerts.
+MARKET_ASSETS = AssetSelection.groups(
+    "ingestion", "market", "default", ISSUE_MODELS, "features", "watchlist"
+)
 
 history_bootstrap = define_asset_job(
     "history_bootstrap",

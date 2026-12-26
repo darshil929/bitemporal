@@ -25,8 +25,12 @@ STEP_STAGES = {
     "bse_instrument_names": "names",
     "nse_instrument_names": "names",
     "dbt_models": "models",
+    "ipo_models": "models",
     "watchlist_alert_evaluation": "features",
 }
+
+# The models of public issues, which a run is not judged by.
+SET_APART = "ipo_models"
 
 REQUEST = text(
     "select flow, status, cancel_requested_at is not null as is_cancelling, run_id"
@@ -111,7 +115,7 @@ def stages_of(
         steps = steps_by_stage.get(name)
         if not steps:
             continue
-        if any(finished.get(step) == "failed" for step in steps):
+        if any(finished.get(step) == "failed" for step in steps - {SET_APART}):
             state = "failed"
         elif steps <= set(finished):
             state = "done"

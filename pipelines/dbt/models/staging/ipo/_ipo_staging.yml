@@ -1,0 +1,84 @@
+version: 2
+
+models:
+  - name: stg_ipo_issues
+    description: One row per public issue known on the as-of date.
+    columns:
+      - name: issue_id
+        description: The issue's own key. An issue holds no ISIN until it lists.
+        data_tests: [not_null, unique]
+      - name: board
+        description: The exchange's main board, or its platform for small and medium enterprises.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [mainboard, sme]
+      - name: previous_issue_id
+        description: The issue the same company filed before, where it files again.
+      - name: first_seen_at
+        description: When the issue was first read.
+        data_tests: [not_null]
+
+  - name: stg_ipo_states
+    description: The states each issue has reached, known on the as-of date.
+    columns:
+      - name: issue_id
+        description: The issue.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_ipo_issues')
+                field: issue_id
+      - name: state
+        description: The state reached.
+        data_tests: [not_null]
+      - name: as_of_date
+        description: The day it was known.
+        data_tests: [not_null]
+      - name: observed_at
+        description: When it was read.
+      - name: source_id
+        description: The source that showed it.
+      - name: state_order
+        description: The state's place in the order an issue goes through them.
+        data_tests: [not_null]
+
+  - name: stg_ipo_terms
+    description: The latest terms each source states of an issue, known on the as-of date.
+    columns:
+      - name: issue_id
+        description: The issue.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_ipo_issues')
+                field: issue_id
+      - name: source_id
+        description: The source that states them.
+        data_tests: [not_null]
+      - name: observed_at
+        description: When they were read.
+      - name: as_of_date
+        description: The day they became known.
+        data_tests: [not_null]
+      - name: opens_on
+        description: First day of bidding.
+      - name: closes_on
+        description: Last day of bidding, which can be moved while bidding is open.
+      - name: price_low
+        description: Bottom of the price band.
+      - name: price_high
+        description: Top of the price band.
+      - name: issue_price
+        description: The one price, where it is fixed.
+      - name: lot_size
+        description: Shares a bid goes up by.
+      - name: minimum_shares
+        description: Shares in the smallest application.
+      - name: shares_offered
+        description: >
+          Shares offered. Until the anchor investors are allotted, just before bidding opens, it
+          takes in their part.
