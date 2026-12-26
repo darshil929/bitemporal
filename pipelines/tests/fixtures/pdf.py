@@ -34,9 +34,14 @@ def pdf(*pages: bytes) -> bytes:
     )
 
 
-def text(line: str, left: float, bottom: float) -> bytes:
+def text(line: str, left: float, bottom: float, size: float = 7) -> bytes:
     escaped = line.replace("\\", r"\\").replace("(", r"\(").replace(")", r"\)")
-    return b"BT /F1 7 Tf %.1f %.1f Td (%s) Tj ET\n" % (left, bottom, escaped.encode("cp1252"))
+    return b"BT /F1 %.1f Tf %.1f %.1f Td (%s) Tj ET\n" % (
+        size,
+        left,
+        bottom,
+        escaped.encode("cp1252"),
+    )
 
 
 def prose(*lines: str) -> bytes:

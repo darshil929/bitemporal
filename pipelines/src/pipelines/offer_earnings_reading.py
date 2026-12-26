@@ -16,6 +16,8 @@ from typing import Any
 from pdfplumber.page import Page
 from pydantic import BaseModel
 
+from pipelines.document_tables import without_footnotes
+
 WEIGHTS = (3, 2, 1)
 # Each year's figure and their average are rounded to two decimals.
 ROUNDED = Decimal("0.01")
@@ -133,7 +135,7 @@ def read_earnings(pages: Sequence[Page], texts: Sequence[str]) -> tuple[YearEarn
     found = []
     for page, words in zip(pages, texts, strict=True):
         if holds_earnings(words):
-            found += list(_tables(page, texts))
+            found += list(_tables(without_footnotes(page), texts))
             page.close()
     if not found:
         raise UntrustedEarnings("no table of the earnings per share was found")
