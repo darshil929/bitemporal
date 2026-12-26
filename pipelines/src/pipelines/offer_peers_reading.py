@@ -14,6 +14,7 @@ from pdfplumber.page import Page
 from pydantic import BaseModel
 
 from pipelines.document_tables import Cell, Column, column_of, tables_of
+from pipelines.sources.bse.offer_documents import company_key
 
 HEADINGS = {
     "name": re.compile(r"^name of", re.IGNORECASE),
@@ -23,6 +24,13 @@ HEADINGS = {
     "diluted": re.compile(r"\bdilut", re.IGNORECASE),
 }
 FIGURES = ("price", "ratio", "basic", "diluted")
+EARNINGS = re.compile(r"\bEPS\b|earnings per", re.IGNORECASE)
+# Columns that can name a kind of earnings or a price beside what they hold, and other currencies.
+OTHERS = re.compile(
+    r"\bNAV\b|net asset|net[\s-]*worth|\bRo\s?N\s?W\b|return on|\bP ?/ ?B|book value|revenue|\bPAT\b"
+    r"|face value|\bUSD\b|\$",
+    re.IGNORECASE,
+)
 # The row above the peers, below that of the company itself.
 PEERS_BEGIN = re.compile(
     r"\W*(?:indian )?(?:listed|industry|peer)\s+(?:peers?|group)\W*", re.IGNORECASE
@@ -46,11 +54,21 @@ PEERS_NAMED = re.compile(r"\bname of (?:the )?(?:compan|peer|entit)", re.IGNOREC
 
 MARKS = " ^*#@$\u2020\u2021"
 FIGURE = re.compile(r"\(?-?[0-9][0-9,]*(?:\.[0-9]{1,2})?\)?")
+FOOTNOTE = re.compile(r"(?: ?\([0-9]{1,2}\))+$")
+# A narrow column breaks a name inside a word, and no word is one small letter.
+BROKEN_WORD = re.compile(r"(?<=[a-z]) (?=[a-z](?: |$))")
+OWN_ROW = re.compile(r"\W*(?:our|the|issuer) company\b.*|\W*(?:the )?issuer\W*", re.IGNORECASE)
 # What the parts of a broken figure make, always with its two decimals.
 BROKEN = re.compile(r"\(?-?[0-9][0-9,]*\.[0-9]{2}\)?")
 NOT_STATED = re.compile(r"n\.? ?/?a\.?|nil|not applicable|[-\u2013\u2014]+", re.IGNORECASE)
 # Half of the last decimal printed.
 ROUNDED = Decimal("0.005")
+# The ratio proves one kind of earnings, and the other is never this many times it.
+FAR_APART = 2
+# A note or a title spans at least this part of a table.
+SPANNING = 0.9
+# The boxes of a table that goes on over the next page stand within this distance of its headings.
+ALIGNED = 8.0
 
 
 class PrintedPeer(BaseModel, frozen=True):
@@ -76,39 +94,57 @@ class PeersReading:
     a page and in words of its own."""
 
     peers: list[PrintedPeer] = field(default_factory=list)
-    refused: dict[str, str] = field(default_factory=dict)
+    refused: list[tuple[str, str]] = field(default_factory=list)
     none_listed: tuple[int, str] | None = None
 
 
-def holds_peers(words: str, *, goes_on: bool = False) -> bool:
-    """Whether a page can hold the table, told from its text alone. One that goes on from the page
-    before does not name the peers again."""
+@dataclass
+class Row:
+    """A row beneath the headings: a peer, or why it is not one. One without any figure can be half
+    of a row beside it."""
+
+    name: str
+    peer: PrintedPeer | None = None
+    fault: str | None = None
+    is_loose: bool = False
+
+
+def holds_peers(words: str) -> bool:
+    """Whether a page can hold the table, told from its text alone."""
     return bool(
         HEADINGS["ratio"].search(words)
         and HEADINGS["basic"].search(words)
-        and (goes_on or re.search(r"\bpeers?\b", words, re.IGNORECASE))
+        and re.search(r"\bpeers?\b", words, re.IGNORECASE)
     )
 
 
 def read_peers(pages: Sequence[Page], texts: Sequence[str]) -> PeersReading:
     """The peers of a document, whose table can run over several pages."""
-    reading, begun, is_headed = PeersReading(), False, False
+    read: list[Row] = []
+    columns: list[Column] = []
+    is_headed, goes_on = False, False
     for page, words in zip(pages, texts, strict=True):
-        if not holds_peers(words, goes_on=begun):
-            begun = False
+        went_on, goes_on = goes_on, False
+        if not (went_on or holds_peers(words)):
             continue
-        for rows in tables_of(page):
-            columns, held = _headed(rows)
-            if not {"ratio", "basic", "diluted"} <= _named(columns):
+        for number, rows in enumerate(tables_of(page)):
+            continues = went_on and number == 0
+            held: Sequence[Sequence[Cell]]
+            found, held = _headed(rows)
+            if {"ratio", "basic", "diluted"} <= _named(found):
+                is_headed, columns = True, found
+            elif continues and _is_aligned(rows, columns):
+                held = rows
+            else:
                 continue
-            is_headed = True
             at = next((at for at, row in enumerate(held) if _begins_peers(row)), None)
-            # A table without that row goes on from the page before.
-            if at is None and not begun:
+            if at is None and not continues:
+                # The company alone can stand on one page, and its peers on the next.
+                if read:
+                    raise UntrustedPeers("a second table does not say where its peers begin")
                 continue
-            begun = True
-            for row in held[0 if at is None else at + 1 :]:
-                _read_row(row, columns, page.page_number, reading)
+            read += _rows(held[0 if at is None else at + 1 :], columns, page.page_number)
+            goes_on = True
         page.close()
     if not is_headed:
         if any(holds_peers(words) and PEERS_NAMED.search(words) for words in texts):
@@ -119,19 +155,51 @@ def read_peers(pages: Sequence[Page], texts: Sequence[str]) -> PeersReading:
                 words, stated.start(1), stated.end() + BESIDE_STATEMENT
             ):
                 return PeersReading(none_listed=(number, stated[1].strip()))
-    if not (reading.peers or reading.refused):
+    if not read:
         raise UntrustedPeers(
             "the rows of the peers are not drawn as a table"
             if is_headed
             else "no table of listed peers was found"
         )
+    _refuse_halves(read)
+    return _reading(read)
+
+
+def _refuse_halves(read: Sequence[Row]) -> None:
+    """Refuse the rows on either side of one without figures, whose name can be the rest of theirs.
+    A row is broken so at the end of a page."""
+    for at, row in enumerate(read):
+        if row.is_loose:
+            for beside in (*read[max(0, at - 1) : at], *read[at + 1 : at + 2]):
+                beside.fault = beside.fault or f"its row can go on in that of {row.name!r}"
+
+
+def _reading(read: Sequence[Row]) -> PeersReading:
+    reading = PeersReading()
     first: dict[str, PrintedPeer] = {}
-    for peer in reading.peers:
-        held_before = first.setdefault(peer.name.lower(), peer)
-        if (held_before.basic, held_before.diluted) != (peer.basic, peer.diluted):
-            raise UntrustedPeers(f"a peer is stated in more than one way: {peer.name!r}")
+    for row in read:
+        if row.fault is not None or row.peer is None:
+            reading.refused.append((row.name, row.fault or "it is not read"))
+            continue
+        before = first.setdefault(company_key(row.name), row.peer)
+        if (before.basic, before.diluted) != (row.peer.basic, row.peer.diluted):
+            raise UntrustedPeers(f"a peer is stated in more than one way: {row.name!r}")
     reading.peers = list(first.values())
     return reading
+
+
+def _is_aligned(rows: Sequence[Sequence[Cell]], columns: Sequence[Column]) -> bool:
+    """Whether a table without headings has the columns of the one on the page before."""
+    row = next((row for row in rows if len(row) > len(FIGURES)), None)
+    if row is None:
+        return False
+    matched = [(box, column_of(Column(box[0], box[2], text), columns)) for box, text in row]
+    return all(
+        column is not None
+        and abs(box[0] - column.left) <= ALIGNED
+        and abs(box[2] - column.right) <= ALIGNED
+        for box, column in matched
+    )
 
 
 def _begins_peers(row: Sequence[Cell]) -> bool:
@@ -142,8 +210,13 @@ def _headed(rows: Sequence[Sequence[Cell]]) -> tuple[list[Column], list[Sequence
     """The columns of a table, and the rows beneath their headings."""
     columns: list[Column] = []
     for at, row in enumerate(rows):
-        if _begins_peers(row) or sum(_is_figure(text) for _, text in row) >= len(FIGURES):
+        if _begins_peers(row) or sum("." in text and _is_figure(text) for _, text in row) > 1:
             return columns, list(rows[at:])
+        # The rest of a name broken over two pages stands alone beneath headings that are whole.
+        if len(row) == 1 and {"ratio", "basic", "diluted"} <= _named(columns):
+            (left, _, right, _), text = row[0]
+            if _names(column_of(Column(left, right, text), columns)) == ("name",):
+                return columns, list(rows[at:])
         _add_headings(columns, [Column(left, right, text) for (left, _, right, _), text in row])
     return columns, []
 
@@ -169,9 +242,16 @@ def _add_headings(columns: list[Column], row: Sequence[Column]) -> None:
         ]
 
 
-def _names(column: Column | None) -> Iterator[str]:
+def _names(column: Column | None) -> tuple[str, ...]:
     """What a heading names, two for one that holds both kinds of earnings."""
-    return (name for name, fits in HEADINGS.items() if column and fits.search(column.text))
+    if column is None or OTHERS.search(column.text):
+        return ()
+    named = tuple(name for name, fits in HEADINGS.items() if fits.search(column.text))
+    # A ratio can say which earnings it is based on.
+    if "ratio" in named:
+        return ("ratio",)
+    is_earnings = EARNINGS.search(column.text) is not None
+    return tuple(name for name in named if is_earnings or name not in ("basic", "diluted"))
 
 
 def _named(columns: Sequence[Column]) -> set[str]:
@@ -189,38 +269,56 @@ def _whole(text: str) -> str:
     return joined if BROKEN.fullmatch(joined) else text.strip(MARKS)
 
 
-def _read_row(
-    row: Sequence[Cell], columns: Sequence[Column], page: int, reading: PeersReading
-) -> None:
-    # A note beneath the table is one cell across it.
-    if len(row) <= len(FIGURES):
-        return
+def _rows(rows: Sequence[Sequence[Cell]], columns: Sequence[Column], page: int) -> Iterator[Row]:
+    """The rows of the peers, each a peer or with why it is not."""
+    edges = [edge for row in rows for (left, _, right, _), _ in row for edge in (left, right)]
+    other: str | None = None
+    for row in rows:
+        if not row:
+            continue
+        (left, _, right, _), text = row[0]
+        if len(row) == 1 and re.search(r"\bpeers?\b", text, re.IGNORECASE):
+            # Such as peers abroad, whose figures are in another currency.
+            other = None if _begins_peers(row) else text
+        elif len(row) > 1 or right - left < SPANNING * (max(edges) - min(edges)):
+            read = _row(row, columns, page)
+            if OWN_ROW.fullmatch(read.name):
+                continue
+            if other is not None:
+                read.fault = f"it stands under {other!r}"
+            yield read
+
+
+def _row(row: Sequence[Cell], columns: Sequence[Column], page: int) -> Row:
     held: dict[str, str] = {}
     fault = None
     for (left, _, right, _), text in row:
         for heading in _names(column_of(Column(left, right, text), columns)):
             if heading in held:
                 fault = f"two cells stand under its {heading}"
-            held[heading] = _whole(text) if heading in FIGURES else text.strip(MARKS)
-    name = held.get("name") or f"on page {page} without a name"
-    fault = fault or _fault(held)
-    if fault is None and "name" not in held:
-        fault = "its row names no company"
+            held[heading] = _whole(text) if heading in FIGURES else _name(text)
+    name = held.get("name") or f"a row on page {page}"
+    if not any(heading in held for heading in FIGURES):
+        return Row(name, fault="its row holds no figures", is_loose=True)
+    fault = fault or _fault(held) or (None if held.get("name") else "it names no company")
     if fault is not None:
-        reading.refused[name] = fault
-        return
-    ratio = held["ratio"]
-    reading.peers.append(
-        PrintedPeer(
-            name=name,
-            price=held["price"],
-            basic=held["basic"],
-            diluted=held["diluted"],
-            ratio=ratio if _is_figure(ratio) else None,
-            page=page,
-            quote=" ".join(text for _, text in row),
-        )
+        return Row(name, fault=fault)
+    ratio = held.get("ratio", "")
+    peer = PrintedPeer(
+        name=name,
+        price=held["price"],
+        basic=held["basic"],
+        diluted=held["diluted"],
+        ratio=ratio if _is_figure(ratio) else None,
+        page=page,
+        quote=" ".join(text for _, text in row),
     )
+    return Row(name, peer)
+
+
+def _name(text: str) -> str:
+    """A company's name without its footnotes, and without the break a narrow column puts in it."""
+    return BROKEN_WORD.sub("", FOOTNOTE.sub("", text.strip(MARKS)).strip(MARKS))
 
 
 def _fault(held: dict[str, str]) -> str | None:
@@ -232,10 +330,15 @@ def _fault(held: dict[str, str]) -> str | None:
     ratio = held.get("ratio", "")
     if not _is_figure(ratio):
         # A loss has no ratio, which nothing but a loss explains.
-        is_loss = NOT_STATED.fullmatch(ratio) and basic < 0 and diluted < 0
+        is_loss = (not ratio or NOT_STATED.fullmatch(ratio)) and basic < 0 and diluted < 0
         return None if is_loss else f"its ratio is not printed: {ratio!r}"
-    if not any(_makes(price, earnings, number_of(ratio)) for earnings in (basic, diluted)):
+    proved = [each for each in (basic, diluted) if _makes(price, each, number_of(ratio))]
+    if not proved:
         return f"its price over its earnings does not make the ratio printed: {ratio}"
+    if any(
+        each * FAR_APART < proved[0] or each > proved[0] * FAR_APART for each in (basic, diluted)
+    ):
+        return "its basic and its diluted earnings are too far apart"
     return None
 
 

@@ -42,7 +42,7 @@ def names(reading: PeersReading) -> list[str]:
 def test_the_peers_are_read_and_the_company_itself_is_not() -> None:
     reading = read((HEADINGS, ISSUER, BEGIN, FIRST, SECOND, NOTE))
 
-    assert (names(reading), reading.refused) == (["First Limited", "Second Limited"], {})
+    assert (names(reading), reading.refused) == (["First Limited", "Second Limited"], [])
     first = reading.peers[0]
     assert (first.price, first.basic, first.diluted, first.ratio, first.page) == (
         "1,100.00",
@@ -80,7 +80,7 @@ def test_one_figure_stands_for_both_kinds_where_the_heading_says_so() -> None:
     def joined(row: Sequence[str | None]) -> tuple[str | None, ...]:
         return (*row[:4], *row[5:])
 
-    headings = (*HEADINGS[:4], "Basic & Diluted EPS", "NAV")
+    headings = (*HEADINGS[:4], "Basic & Diluted\nEPS", "NAV")
     peer = read((headings, joined(ISSUER), joined(BEGIN), joined(FIRST))).peers[0]
     assert (peer.basic, peer.diluted) == ("50.00", "50.00")
 
@@ -105,6 +105,8 @@ def test_a_peer_that_made_a_loss_has_no_ratio() -> None:
         ({3: "22.03"}, "does not make the ratio printed: 22.03"),
         ({3: "NA", 4: "(50.50)"}, "its ratio is not printed: 'NA'"),
         ({3: "22.002"}, "its ratio is not printed: '22.002'"),
+        ({4: "300.00"}, "too far apart"),
+        ({4: "20.00"}, "too far apart"),
     ],
 )
 def test_a_peer_that_contradicts_itself_costs_itself_alone(
@@ -114,7 +116,8 @@ def test_a_peer_that_contradicts_itself_costs_itself_alone(
     reading = read((HEADINGS, ISSUER, BEGIN, peer, SECOND))
 
     assert names(reading) == ["Second Limited"]
-    assert fault in reading.refused["First Limited"]
+    ((refused, why),) = reading.refused
+    assert refused == "First Limited" and fault in why
 
 
 @pytest.mark.parametrize(
@@ -139,10 +142,10 @@ def test_a_document_without_peers_that_can_be_read_says_why(
 
 def test_a_peer_stated_twice_with_other_earnings_is_refused() -> None:
     """Such as in one table of the companies alone and in another of their groups."""
-    group = ("First Limited", "10", "1,100.00", "20.00", "55.20", "55.00", "310.00")
+    group = ("First Ltd.(1)", "10", "1,100.00", "20.00", "55.20", "55.00", "310.00")
 
     assert names(read((HEADINGS, BEGIN, FIRST), (HEADINGS, BEGIN, FIRST))) == ["First Limited"]
-    with pytest.raises(UntrustedPeers, match="more than one way: 'First Limited'"):
+    with pytest.raises(UntrustedPeers, match="more than one way: 'First Ltd.'"):
         read((HEADINGS, BEGIN, FIRST), (HEADINGS, BEGIN, group))
 
 
@@ -153,14 +156,15 @@ def test_two_cells_under_one_heading_refuse_the_peer() -> None:
     peer = ("First Limited", "10", "1,100.00", "900.00", "50.50", "50.00", "22.00")
 
     reading = read((above, BEGIN, peer))
-    assert reading.refused == {"First Limited": "two cells stand under its price"}
+    assert reading.refused == [("First Limited", "two cells stand under its price")]
 
 
 def test_a_row_that_names_no_company_is_not_passed_over() -> None:
-    reading = read((HEADINGS, ISSUER, BEGIN, ("", *FIRST[1:]), SECOND))
+    unnamed = ("*", *FIRST[1:])
+    reading = read((HEADINGS, ISSUER, BEGIN, unnamed, unnamed, SECOND))
 
     assert names(reading) == ["Second Limited"]
-    assert reading.refused == {"on page 1 without a name": "its row names no company"}
+    assert reading.refused == [("a row on page 1", "it names no company")] * 2
 
 
 def test_a_figure_broken_by_a_narrow_column_is_read_whole() -> None:
@@ -196,3 +200,114 @@ def test_a_statement_about_something_else_is_not_taken_for_one(words: str) -> No
     with pytest.raises(UntrustedPeers, match="no table of listed peers"):
         read(OTHER, words=words)
     assert read((HEADINGS, BEGIN, FIRST), words=words).none_listed is None
+
+
+def test_a_table_goes_on_over_a_page_without_its_headings() -> None:
+    reading = read((HEADINGS, ISSUER, BEGIN, FIRST), (SECOND, LOSS))
+
+    assert names(reading) == ["First Limited", "Second Limited", "Third Limited"]
+
+
+def test_another_table_on_the_next_page_is_not_taken_for_the_same() -> None:
+    other = pdf(
+        prose() + ruled((HEADINGS, BEGIN, FIRST), WIDTHS),
+        prose() + ruled((SECOND,), (90, 90, 90, 50, 60, 60, 60)),
+    )
+    with pdfplumber.open(io.BytesIO(other)) as opened:
+        reading = read_peers(opened.pages, [page.extract_text() for page in opened.pages])
+
+    assert names(reading) == ["First Limited"]
+
+
+def test_a_loss_first_on_the_next_page_is_not_taken_for_a_heading() -> None:
+    assert names(read((HEADINGS, BEGIN, FIRST), (HEADINGS, LOSS, SECOND))) == [
+        "First Limited",
+        "Third Limited",
+        "Second Limited",
+    ]
+
+
+def test_a_loss_whose_ratio_is_left_blank_is_kept() -> None:
+    reading = read((HEADINGS, BEGIN, (*LOSS[:3], "", *LOSS[4:])))
+
+    assert (reading.peers[0].name, reading.peers[0].ratio) == ("Third Limited", None)
+
+
+def test_a_row_with_words_in_place_of_figures_is_named() -> None:
+    untraded = ("Fourth Limited", "10", "Not traded", "", "", "", "")
+
+    assert read((HEADINGS, BEGIN, FIRST, untraded)).refused == [
+        ("Fourth Limited", "its price is not printed: 'Not traded'")
+    ]
+
+
+def test_a_row_broken_over_two_pages_refuses_both_of_its_neighbours() -> None:
+    """Which half holds the figures differs, and the name of either is not whole."""
+    rest = ("Infrastructure Limited", "", "", "", "", "", "")
+
+    reading = read((HEADINGS, BEGIN, SECOND, FIRST), (HEADINGS, rest, LOSS))
+    assert names(reading) == ["Second Limited"]
+    assert [name for name, _ in reading.refused] == [
+        "First Limited",
+        "Infrastructure Limited",
+        "Third Limited",
+    ]
+
+
+def test_the_company_below_its_peers_is_not_taken_for_one() -> None:
+    offered = ("Our Company", "5", "122.00", "20.00", "6.10", "6.10", "30.00")
+
+    assert names(read((HEADINGS, BEGIN, FIRST, offered))) == ["First Limited"]
+
+
+@pytest.mark.parametrize("above", [(HEADINGS, BEGIN, FIRST), (FIRST,)])
+def test_a_second_table_has_to_say_where_its_peers_begin(above: Table) -> None:
+    """On the page its peers begin on, or on the next below the rest of them."""
+    beneath = ruled((HEADINGS, SECOND), WIDTHS, below=((("",) * 7,) * 12))
+    document = pdf(
+        prose() + ruled((HEADINGS, BEGIN, LOSS), WIDTHS), prose() + ruled(above, WIDTHS) + beneath
+    )
+
+    with (
+        pdfplumber.open(io.BytesIO(document)) as opened,
+        pytest.raises(UntrustedPeers, match="does not say where"),
+    ):
+        read_peers(opened.pages, [page.extract_text() for page in opened.pages])
+
+
+def test_peers_abroad_are_refused_with_their_heading() -> None:
+    abroad = ("Global peers (figures in USD)", None, None, None, None, None, None)
+
+    reading = read((HEADINGS, BEGIN, FIRST, abroad, SECOND))
+    assert names(reading) == ["First Limited"]
+    assert reading.refused == [
+        ("Second Limited", "it stands under 'Global peers (figures in USD)'")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("printed", "name"),
+    [
+        ("CreditAcces s Grameen Limited", "CreditAccess Grameen Limited"),
+        ("N R Agarwal Industries Limited(1)(2)", "N R Agarwal Industries Limited"),
+        ("Data Patterns (India) Limited*", "Data Patterns (India) Limited"),
+    ],
+)
+def test_a_name_is_read_without_its_breaks_and_footnotes(printed: str, name: str) -> None:
+    assert names(read((HEADINGS, BEGIN, (printed.replace(" ", "\n", 1), *FIRST[1:])))) == [name]
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        {3: "P/E ratio on\nDiluted EPS", 5: "Revenue"},
+        {5: "NAV per share\n(diluted)"},
+        {5: "Diluted\nshares"},
+        {4: "EPS (Basic)\nin USD"},
+    ],
+)
+def test_a_column_of_something_else_is_not_read_as_earnings(columns: dict[int, str]) -> None:
+    headings = tuple(columns.get(at, heading) for at, heading in enumerate(HEADINGS))
+
+    with pytest.raises(UntrustedPeers, match="table are not known"):
+        read((headings, BEGIN, FIRST), words="EPS (Basic) and diluted, P/E")
