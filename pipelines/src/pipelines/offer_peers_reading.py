@@ -6,7 +6,7 @@ makes the ratio printed beside them, which a figure read from another column doe
 """
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -35,6 +35,10 @@ CURRENCY = re.compile(r"\b(?:USD|EUR|GBP|JPY)\b|US ?\$|\(\$\)|[€£¥]")
 # The row above the peers, below that of the company itself.
 PEERS_BEGIN = re.compile(
     r"\W*(?:(?:indian|domestic|listed|industry) )*peers?(?: group| companies)?\W*", re.IGNORECASE
+)
+NOTE = re.compile(
+    r"[\s^*#@$\u2020\u2021]|source|notes?\b|as certified|\(?(?:[0-9]{1,2}|[ivx]{1,4}|[a-z])[.)]",
+    re.IGNORECASE,
 )
 
 # Stated under the heading its peers would stand under, since other sentences of a prospectus say it
@@ -70,6 +74,8 @@ ROUNDED = Decimal("0.005")
 FAR_APART = 2
 # A note or a title spans at least this part of a table.
 SPANNING = 0.9
+# The first characters of one that name it.
+NAMED = 60
 # The boxes of a table that goes on over the next page stand within this distance of its headings.
 ALIGNED = 8.0
 
@@ -123,50 +129,106 @@ def holds_peers(words: str) -> bool:
 
 def read_peers(pages: Sequence[Page], texts: Sequence[str]) -> PeersReading:
     """The peers of a document, whose table can run over several pages."""
-    read: list[Row] = []
-    columns: list[Column] = []
-    is_headed, goes_on = False, False
+    table = PeersTable()
     for page, words in zip(pages, texts, strict=True):
-        went_on, goes_on = goes_on, False
-        if not (went_on or holds_peers(words)):
-            continue
-        for number, rows in enumerate(tables_of(page)):
-            continues = went_on and number == 0
-            held: Sequence[Sequence[Cell]]
-            found, held = _headed(rows)
-            if {"ratio", "basic", "diluted"} <= _named(found):
-                _check_years(found)
-                is_headed, columns = True, found
-            elif continues and _is_aligned(rows, columns):
-                held = rows
-            else:
-                continue
+        if table.goes_on(page.page_number) or holds_peers(words):
+            for rows in tables_of(page):
+                table.read(rows, page.page_number)
+            page.close()
+    if table.rows:
+        _refuse_halves(table.rows)
+        return _reading(table.rows)
+    if table.is_headed:
+        raise UntrustedPeers("the rows of the peers are not drawn as a table")
+    if any(holds_peers(words) and PEERS_NAMED.search(words) for words in texts):
+        raise UntrustedPeers("the headings of the peers' table are not known")
+    for number, words in enumerate(texts, 1):
+        stated = NONE_LISTED.search(words)
+        if stated and not QUALIFIED.search(words, stated.start(1), stated.end() + BESIDE_STATEMENT):
+            return PeersReading(none_listed=(number, stated[1].strip()))
+    raise UntrustedPeers("no table of listed peers was found")
+
+
+class PeersTable:
+    """The table of the peers, as far as it is read. Every row beneath its headings, and every table
+    that can hold the rest of it, is read or named."""
+
+    def __init__(self) -> None:
+        self.rows: list[Row] = []
+        self.is_headed = False
+        self._columns: list[Column] = []
+        # Peers of another kind, such as those abroad, whose figures are in another currency.
+        self._group: str | None = None
+        self._page: int | None = None
+
+    def goes_on(self, page: int) -> bool:
+        """Whether a table of this page can hold the rest."""
+        return self._page is not None and page - self._page <= 1
+
+    def read(self, rows: Sequence[Sequence[Cell]], page: int) -> None:
+        columns, held = _headed(rows)
+        if _is_whole(columns):
+            _check_years(columns)
+            self.is_headed, self._columns = True, columns
             at = next((at for at, row in enumerate(held) if _begins_peers(row)), None)
-            if at is None and not continues:
+            if at is not None:
+                self._pass_over(held[:at], page)
+                self._group, held = None, held[at + 1 :]
+            elif self._page != page - 1:
                 # The company alone can stand on one page, and its peers on the next.
-                if read:
+                if self.rows:
                     raise UntrustedPeers("a second table does not say where its peers begin")
+                return
+        elif not self.goes_on(page):
+            return
+        elif _is_aligned(rows, self._columns):
+            held = list(rows)
+        elif rest := self._rest_of_name(rows):
+            self.rows.append(Row(rest, fault="its row holds no figures", is_loose=True))
+            return
+        else:
+            if _is_measured(rows):
+                named = f"a table on page {page}"
+                self.rows.append(Row(named, fault="it can hold more peers and is not read"))
+            return
+        self._take(held, page)
+        self._page = page
+
+    def _take(self, rows: Sequence[Sequence[Cell]], page: int) -> None:
+        width = max(each.right for each in self._columns) - min(each.left for each in self._columns)
+        for row in rows:
+            if not row:
                 continue
-            read += _rows(held[0 if at is None else at + 1 :], columns, page.page_number)
-            goes_on = True
-        page.close()
-    if not is_headed:
-        if any(holds_peers(words) and PEERS_NAMED.search(words) for words in texts):
-            raise UntrustedPeers("the headings of the peers' table are not known")
-        for number, words in enumerate(texts, 1):
-            stated = NONE_LISTED.search(words)
-            if stated and not QUALIFIED.search(
-                words, stated.start(1), stated.end() + BESIDE_STATEMENT
-            ):
-                return PeersReading(none_listed=(number, stated[1].strip()))
-    if not read:
-        raise UntrustedPeers(
-            "the rows of the peers are not drawn as a table"
-            if is_headed
-            else "no table of listed peers was found"
-        )
-    _refuse_halves(read)
-    return _reading(read)
+            (left, _, right, _), text = row[0]
+            is_across = len(row) == 1 and right - left >= SPANNING * width
+            if len(row) == 1 and _begins_peers(row):
+                self._group = None
+            elif is_across and NOTE.match(text):
+                continue
+            elif is_across or (len(row) == 1 and re.search(r"\bpeers?\b", text, re.IGNORECASE)):
+                self._group = text[:NAMED]
+                self.rows.append(Row(self._group, fault="it stands across the table"))
+            else:
+                read = _row(row, self._columns, page)
+                if OWN_ROW.fullmatch(read.name):
+                    continue
+                if self._group is not None:
+                    read.fault = f"it stands under {self._group!r}"
+                self.rows.append(read)
+
+    def _pass_over(self, rows: Sequence[Sequence[Cell]], page: int) -> None:
+        """Pass over the company's own row, the one above the peers."""
+        above = [_row(row, self._columns, page) for row in rows if _is_measured([row])]
+        for row in above[1:]:
+            if company_key(row.name) != company_key(above[0].name):
+                self.rows.append(Row(row.name, fault="it stands above the peers"))
+
+    def _rest_of_name(self, rows: Sequence[Sequence[Cell]]) -> str | None:
+        """The one cell of a table, where it stands in the column of the names."""
+        cells = [cell for row in rows for cell in row]
+        if len(cells) != 1 or _is_figure(cells[0][1]):
+            return None
+        return cells[0][1] if _stands_in(cells[0], self._columns, "name") else None
 
 
 def _refuse_halves(read: Sequence[Row]) -> None:
@@ -197,17 +259,26 @@ def _figures(peer: PrintedPeer) -> tuple[str | None, ...]:
 
 
 def _is_aligned(rows: Sequence[Sequence[Cell]], columns: Sequence[Column]) -> bool:
-    """Whether a table without headings has the columns of the one on the page before."""
-    row = next((row for row in rows if len(row) > len(FIGURES)), None)
-    if row is None:
-        return False
-    matched = [(box, column_of(Column(box[0], box[2], text), columns)) for box, text in row]
-    return all(
+    """Whether a table without headings has the columns of the one before it."""
+    row = next((row for row in rows if len(row) >= len(FIGURES)), ())
+    return bool(row) and all(_stands_in(cell, columns) for cell in row)
+
+
+def _stands_in(cell: Cell, columns: Sequence[Column], name: str | None = None) -> bool:
+    """Whether the edges of a cell are those of a column, or of the one that has a name."""
+    (left, _, right, _), text = cell
+    column = column_of(Column(left, right, text), columns)
+    return (
         column is not None
-        and abs(box[0] - column.left) <= ALIGNED
-        and abs(box[2] - column.right) <= ALIGNED
-        for box, column in matched
+        and abs(left - column.left) <= ALIGNED
+        and abs(right - column.right) <= ALIGNED
+        and (name is None or name in _names(column))
     )
+
+
+def _is_measured(rows: Sequence[Sequence[Cell]]) -> bool:
+    """Whether a table begins with a row of figures, and so without headings of its own."""
+    return bool(rows) and len(rows[0]) > 1 and any(_is_decimal(text) for _, text in rows[0])
 
 
 def _begins_peers(row: Sequence[Cell]) -> bool:
@@ -215,18 +286,26 @@ def _begins_peers(row: Sequence[Cell]) -> bool:
 
 
 def _headed(rows: Sequence[Sequence[Cell]]) -> tuple[list[Column], list[Sequence[Cell]]]:
-    """The columns of a table, and the rows beneath their headings."""
+    """The columns of a table, and the rows beneath their headings. Those end with the first row of
+    figures, or with the first that names a company once every heading is whole."""
     columns: list[Column] = []
     for at, row in enumerate(rows):
-        if _begins_peers(row) or sum("." in text and _is_figure(text) for _, text in row) > 1:
+        cells = [Column(left, right, text) for (left, _, right, _), text in row]
+        if (
+            _begins_peers(row)
+            or sum(_is_decimal(text) for _, text in row) > 1
+            or (
+                _is_whole(columns)
+                and any("name" in _names(column_of(cell, columns)) for cell in cells)
+            )
+        ):
             return columns, list(rows[at:])
-        # The rest of a name broken over two pages stands alone beneath headings that are whole.
-        if len(row) == 1 and {"ratio", "basic", "diluted"} <= _named(columns):
-            (left, _, right, _), text = row[0]
-            if _names(column_of(Column(left, right, text), columns)) == ("name",):
-                return columns, list(rows[at:])
-        _add_headings(columns, [Column(left, right, text) for (left, _, right, _), text in row])
+        _add_headings(columns, cells)
     return columns, []
+
+
+def _is_whole(columns: Sequence[Column]) -> bool:
+    return {"ratio", "basic", "diluted"} <= _named(columns)
 
 
 def _check_years(columns: Sequence[Column]) -> None:
@@ -285,30 +364,14 @@ def _is_figure(text: str) -> bool:
     return FIGURE.fullmatch(text.strip(MARKS).rstrip(" %")) is not None
 
 
+def _is_decimal(text: str) -> bool:
+    return "." in text and _is_figure(text)
+
+
 def _whole(text: str) -> str:
     """A figure without the break a narrow column puts in it, such as `212.5 8`."""
     joined = "".join(text.split()).strip(MARKS)
     return joined if BROKEN.fullmatch(joined) else text.strip(MARKS)
-
-
-def _rows(rows: Sequence[Sequence[Cell]], columns: Sequence[Column], page: int) -> Iterator[Row]:
-    """The rows of the peers, each a peer or with why it is not."""
-    edges = [edge for row in rows for (left, _, right, _), _ in row for edge in (left, right)]
-    other: str | None = None
-    for row in rows:
-        if not row:
-            continue
-        (left, _, right, _), text = row[0]
-        if len(row) == 1 and re.search(r"\bpeers?\b", text, re.IGNORECASE):
-            # Such as peers abroad, whose figures are in another currency.
-            other = None if _begins_peers(row) else text
-        elif len(row) > 1 or right - left < SPANNING * (max(edges) - min(edges)):
-            read = _row(row, columns, page)
-            if OWN_ROW.fullmatch(read.name):
-                continue
-            if other is not None:
-                read.fault = f"it stands under {other!r}"
-            yield read
 
 
 def _row(row: Sequence[Cell], columns: Sequence[Column], page: int) -> Row:
