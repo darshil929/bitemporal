@@ -15,3 +15,9 @@ sources:
         description: The states an issue reaches, each dated by the day it was known.
       - name: ipo_terms
         description: An issue's terms as a source states them, a row when first read or changed.
+      - name: ipo_subscription
+        description: >
+          The shares each category of an issue's book was offered and had bid for, each time the
+          book was read and had moved.
+      - name: ipo_capture_run
+        description: What came of each time an issue's books were due to be read.

@@ -39,6 +39,8 @@ models:
 # A row of a public issue that fails its test is reported, and fails no run of the market's figures.
 data_tests:
   bitemporal:
+    ipo:
+      +severity: warn
     staging:
       ipo:
         +severity: warn
