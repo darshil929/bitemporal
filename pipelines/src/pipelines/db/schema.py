@@ -78,6 +78,7 @@ ADMIN_ACTIONS = (
 )
 
 FLOWS = ("bootstrap", "sync")
+FLOW_RUN_STARTERS = ("request", "schedule", "command_line")
 FLOW_RUN_OUTCOMES = ("succeeded", "failed", "cancelled")
 FLOW_STEP_OUTCOMES = ("succeeded", "failed", "skipped")
 FLOW_REQUEST_STATUSES = ("requested", "started", "refused", "finished", "cancelled")
@@ -942,6 +943,30 @@ class FlowRunStep(Base):
         CheckConstraint(_in_list("outcome", FLOW_STEP_OUTCOMES), name="outcome"),
         CheckConstraint("(outcome = 'skipped') = (started_at is null)", name="started"),
         CheckConstraint("ended_at >= started_at", name="ended_after"),
+    )
+
+
+class FlowRunUnderWay(Base):
+    """A flow run waiting or running now, however it was started: its present state, changed while
+    it goes and removed once it ends."""
+
+    __tablename__ = "flow_run_under_way"
+
+    run_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    flow: Mapped[str] = mapped_column(Text)
+    first_day: Mapped[date] = mapped_column(Date)
+    last_day: Mapped[date] = mapped_column(Date)
+    started_by: Mapped[str] = mapped_column(Text)
+    queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Absent while the run waits in the queue.
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When the run was last found unfinished; a row left behind by a stopped daemon grows old.
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint(_in_list("flow", FLOWS), name="flow"),
+        CheckConstraint(_in_list("started_by", FLOW_RUN_STARTERS), name="started_by"),
+        CheckConstraint("last_day >= first_day", name="days"),
     )
 
 

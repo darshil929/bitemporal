@@ -1,18 +1,21 @@
 """The runs of the flows followed while they go and once they end.
 
-A running run's finished steps are copied as they finish, and the run is named on its request and
-cancelled when its request is; a finished run is recorded with its report;
+Every run waiting or running is recorded as under way, however it was started, until it ends. Its
+finished steps are copied as they finish, and the run is named on its request and cancelled when its
+request is; a finished run is recorded with its report;
 a request finishes once its last run is recorded; and a bootstrap's older years start once its recent
 years finished without a failed step or a cancel, failed days alone not stopping it. Every evaluation
 reads the runs as they stand, so one missed while the daemon was down is caught up on the next.
 """
 
-from collections.abc import Sequence
+import logging
+from collections.abc import Mapping, Sequence
 from datetime import date
 
 import psycopg
 from dagster import (
     DagsterInstance,
+    DagsterRunStatus,
     DefaultSensorStatus,
     RunRecord,
     RunRequest,
@@ -34,7 +37,23 @@ from pipelines.flows import (
 from pipelines.jobs import BOOTSTRAP, FLOW_TAG, RANGE_END, RANGE_START, SYNC, history_bootstrap
 from pipelines.resources import Database
 
+logger = logging.getLogger(__name__)
+
 MONITOR_INTERVAL_SECONDS = 30
+
+# A run told to stop goes on until the step under way ends.
+UNENDED = [*UNFINISHED, DagsterRunStatus.CANCELING]
+
+# Dagster tags a run its schedule started with the schedule's name.
+SCHEDULE_TAG = "dagster/schedule_name"
+
+UNDER_WAY = """
+insert into flow_run_under_way (
+    run_id, flow, first_day, last_day, started_by, queued_at, started_at
+) values (%s, %s, %s, %s, %s, %s, to_timestamp(%s))
+on conflict (run_id) do update set started_at = excluded.started_at, seen_at = now()
+"""
+ENDED = "delete from flow_run_under_way where run_id <> all(%s)"
 
 STARTED_REQUESTS = """
 select id, flow, first_day, last_day, cancel_requested_at from flow_request
@@ -52,6 +71,43 @@ CARRIED = "update flow_request set run_id = %s where id = %s and run_id is disti
 CANCEL_ASKED = (
     "select id from flow_request where status = 'started' and cancel_requested_at is not null"
 )
+
+
+def started_by(tags: Mapping[str, str]) -> str:
+    if REQUEST_TAG in tags:
+        return "request"
+    return "schedule" if SCHEDULE_TAG in tags else "command_line"
+
+
+def mark_under_way(connection: psycopg.Connection, runs: Sequence[RunRecord]) -> None:
+    """Mark each run waiting or running as seen now."""
+    for record in runs:
+        run = record.dagster_run
+        first, last = run.tags.get(RANGE_START), run.tags.get(RANGE_END)
+        if first is None or last is None or first > last:
+            logger.warning(
+                "flow run under way names no range of days",
+                extra={"run_id": run.run_id, "first_day": first, "last_day": last},
+            )
+            continue
+        connection.execute(
+            UNDER_WAY,
+            (
+                run.run_id,
+                run.tags[FLOW_TAG],
+                first,
+                last,
+                started_by(run.tags),
+                record.create_timestamp,
+                record.start_time,
+            ),
+        )
+    connection.commit()
+
+
+def unmark_ended(connection: psycopg.Connection, unended: Sequence[RunRecord]) -> None:
+    connection.execute(ENDED, ([record.dagster_run.run_id for record in unended],))
+    connection.commit()
 
 
 def copy_steps(
@@ -108,16 +164,20 @@ def follow_runs(connection: psycopg.Connection, instance: DagsterInstance) -> Se
     assert schema_row is not None
     schema = schema_row[0]
     # A scheduled run carries no schema and writes where the instance's settings point.
-    running = [
+    unended = [
         record
         for record in instance.get_run_records(
-            RunsFilter(tags={FLOW_TAG: [BOOTSTRAP, SYNC]}, statuses=UNFINISHED)
+            RunsFilter(tags={FLOW_TAG: [BOOTSTRAP, SYNC]}, statuses=UNENDED)
         )
         if record.dagster_run.tags.get(SCHEMA_TAG, schema) == schema
     ]
+    running = [record for record in unended if record.dagster_run.status in UNFINISHED]
+    mark_under_way(connection, unended)
     copy_steps(instance, connection, [record.dagster_run.run_id for record in running])
     follow_running(instance, connection, running)
     record_finished_runs(instance, connection, schema)
+    # A run that ended keeps its mark until its record stands, so at no moment has it neither.
+    unmark_ended(connection, unended)
     return SensorResult(
         run_requests=[
             RunRequest(
@@ -139,7 +199,7 @@ def follow_runs(connection: psycopg.Connection, instance: DagsterInstance) -> Se
     jobs=[history_bootstrap],
     minimum_interval_seconds=MONITOR_INTERVAL_SECONDS,
     default_status=DefaultSensorStatus.RUNNING,
-    description="Copies each run's progress, records each finished run and finishes its request.",
+    description="Records each run under way and its progress, records each finished run and finishes its request.",
 )
 def flow_run_sensor(context: SensorEvaluationContext, database: Database) -> SensorResult:
     with database.connect() as connection:

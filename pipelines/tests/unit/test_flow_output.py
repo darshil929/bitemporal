@@ -124,3 +124,11 @@ def test_verbose_shows_each_runs_output(launcher: Path, capfd: pytest.CaptureFix
     assert STEP_LINE in shown.out
     assert "run output in" not in shown.out
     assert not (launcher / flows.LOG_FOLDER).exists()
+
+
+def test_a_range_ending_before_it_starts_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as refused:
+        flows.main(["sync", "--from", "2026-09-26", "--to", "2026-09-25"])
+
+    assert refused.value.code == 2
+    assert "--from comes after --to" in capsys.readouterr().err

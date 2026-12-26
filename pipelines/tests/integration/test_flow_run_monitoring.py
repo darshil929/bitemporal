@@ -8,6 +8,8 @@ import psycopg
 import pytest
 from alembic.config import Config
 from dagster import (
+    DagsterEvent,
+    DagsterEventType,
     DagsterInstance,
     DagsterRunStatus,
     MaterializeResult,
@@ -20,7 +22,14 @@ from dagster._core.test_utils import create_run_for_test
 from psycopg.types.json import Jsonb
 
 from fixtures.database import MIGRATION_SCHEMA, PointedDatabase
-from pipelines.flow_run_monitoring import copy_steps, flow_run_sensor, follow_running, follow_runs
+from pipelines import flow_run_monitoring
+from pipelines.flow_run_monitoring import (
+    SCHEDULE_TAG,
+    copy_steps,
+    flow_run_sensor,
+    follow_running,
+    follow_runs,
+)
 from pipelines.flows import REQUEST_TAG, SCHEMA_TAG
 from pipelines.jobs import FLOW_TAG, RANGE_END, RANGE_START, SYNC
 
@@ -33,6 +42,7 @@ RECORDED = (
     " checks_passed, failed_steps, request_id) values (%(run)s, %(flow)s, %(first)s, %(last)s,"
     " now(), now(), %(outcome)s, 0, %(steps)s, %(request)s)"
 )
+UNDER_WAY = "select run_id, started_by, started_at is not null from flow_run_under_way"
 RECENT_YEARS = ("2024-11-11", "2026-11-10")
 OLDER_YEARS = ("2011-06-22", "2024-11-10")
 
@@ -221,3 +231,134 @@ def test_a_request_names_its_run_and_a_cancel_stops_it(
 
     assert coordinator.cancelled == ([run.run_id] if cancel else [])
     assert connection.execute("select run_id from flow_request").fetchone() == (run.run_id,)
+
+
+def launched(
+    instance: DagsterInstance,
+    status: DagsterRunStatus = DagsterRunStatus.STARTED,
+    schema: str = MIGRATION_SCHEMA,
+    **tags: str | None,
+) -> str:
+    """A sync of 4 to 10 Nov, tagged as whatever started it tags it."""
+    days = {RANGE_START: "2026-11-04", RANGE_END: "2026-11-10"}
+    run = create_run_for_test(
+        instance,
+        job_name="daily_sync",
+        status=DagsterRunStatus.STARTING,
+        tags={
+            name: value
+            for name, value in {FLOW_TAG: SYNC, SCHEMA_TAG: schema, **days, **tags}.items()
+            if value is not None
+        },
+    )
+    moved_to(instance, run.run_id, status)
+    return run.run_id
+
+
+def moved_to(instance: DagsterInstance, run_id: str, status: DagsterRunStatus) -> None:
+    """The events Dagster stores as a run takes each status, the run's times read from them."""
+    run = instance.get_run_by_id(run_id)
+    assert run is not None
+    if status == DagsterRunStatus.STARTED:
+        instance.report_dagster_event(
+            DagsterEvent(DagsterEventType.RUN_START.value, run.job_name), run_id
+        )
+    elif status == DagsterRunStatus.CANCELING:
+        instance.report_run_canceling(run)
+    elif status == DagsterRunStatus.CANCELED:
+        instance.report_run_canceled(run)
+
+
+@pytest.mark.parametrize(
+    ("tags", "started_by"),
+    [
+        ({}, "command_line"),
+        ({SCHEDULE_TAG: "daily_sync_schedule"}, "schedule"),
+        ({REQUEST_TAG: "1"}, "request"),
+    ],
+)
+def test_a_run_is_under_way_whoever_started_it(
+    connection: psycopg.Connection,
+    instance: DagsterInstance,
+    tags: dict[str, str],
+    started_by: str,
+) -> None:
+    if REQUEST_TAG in tags:
+        tags = {REQUEST_TAG: str(started(connection, SYNC, "2026-11-04", "2026-11-10"))}
+    run_id = launched(instance, **tags)
+
+    follow_runs(connection, instance)
+
+    assert connection.execute(UNDER_WAY).fetchall() == [(run_id, started_by, True)]
+    assert connection.execute(
+        "select flow, first_day::text, last_day::text,"
+        " abs(extract(epoch from now() - queued_at)) < 60,"
+        " abs(extract(epoch from now() - started_at)) < 60 from flow_run_under_way"
+    ).fetchone() == (SYNC, "2026-11-04", "2026-11-10", True, True)
+
+
+def test_a_run_is_under_way_from_its_queue_until_it_ends(
+    connection: psycopg.Connection, instance: DagsterInstance
+) -> None:
+    run_id = launched(instance, status=DagsterRunStatus.STARTING)
+    seen = []
+    for status in (
+        None,
+        DagsterRunStatus.STARTED,
+        DagsterRunStatus.CANCELING,
+        DagsterRunStatus.CANCELED,
+    ):
+        if status is not None:
+            moved_to(instance, run_id, status)
+        connection.execute("update flow_run_under_way set seen_at = '2026-11-10'")
+        follow_runs(connection, instance)
+        seen.append(
+            connection.execute(
+                "select started_at is not null, seen_at > now() - interval '1 minute'"
+                " from flow_run_under_way"
+            ).fetchall()
+        )
+
+    assert seen == [[(False, True)], [(True, True)], [(True, True)], []]
+
+
+@pytest.mark.parametrize("days", [{RANGE_START: "2026-11-11"}, {RANGE_START: None}])
+def test_a_run_naming_no_range_of_days_holds_up_no_other(
+    connection: psycopg.Connection, instance: DagsterInstance, days: dict[str, str | None]
+) -> None:
+    launched(instance, **days)
+    good = launched(instance)
+
+    follow_runs(connection, instance)
+
+    assert connection.execute(UNDER_WAY).fetchall() == [(good, "command_line", True)]
+
+
+def test_a_run_that_ended_keeps_its_mark_until_it_is_recorded(
+    connection: psycopg.Connection, instance: DagsterInstance, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = launched(instance)
+    follow_runs(connection, instance)
+    moved_to(instance, run_id, DagsterRunStatus.CANCELED)
+    marked: list[str] = []
+
+    def recording(*_: object) -> list[str]:
+        rows = connection.execute("select run_id from flow_run_under_way").fetchall()
+        marked.extend(run for (run,) in rows)
+        return []
+
+    monkeypatch.setattr(flow_run_monitoring, "record_finished_runs", recording)
+    follow_runs(connection, instance)
+
+    assert marked == [run_id]
+    assert connection.execute(UNDER_WAY).fetchall() == []
+
+
+def test_a_run_writing_another_schema_is_not_under_way_here(
+    connection: psycopg.Connection, instance: DagsterInstance
+) -> None:
+    launched(instance, schema="elsewhere")
+
+    follow_runs(connection, instance)
+
+    assert connection.execute(UNDER_WAY).fetchall() == []
