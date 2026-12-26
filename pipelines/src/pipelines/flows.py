@@ -48,6 +48,7 @@ from psycopg.types.json import Jsonb
 from pipelines.assets.ingestion.calendar import INGESTION_DAYS
 from pipelines.assets.ingestion.corporate_actions import VENUE_TIME
 from pipelines.config.settings import DatabaseSettings
+from pipelines.flow_run_recovery import end_runs_left_behind
 from pipelines.jobs import BOOTSTRAP, FLOW_TAG, RANGE_END, RANGE_START, SYNC, sync_window
 from pipelines.resources import Database
 
@@ -56,6 +57,8 @@ RECENT = timedelta(days=730)
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
 UNFINISHED = [DagsterRunStatus.QUEUED, DagsterRunStatus.STARTING, DagsterRunStatus.STARTED]
+# A run told to stop goes on until the step under way ends.
+UNENDED = [*UNFINISHED, DagsterRunStatus.CANCELING]
 FINISHED = [DagsterRunStatus.SUCCESS, DagsterRunStatus.FAILURE, DagsterRunStatus.CANCELED]
 
 # The schema a run writes to, by which a database recognises its own runs in a shared instance.
@@ -202,7 +205,8 @@ def bootstrap_windows(today: date) -> list[tuple[date, date]]:
 def refuse_unless_ready(
     connection: psycopg.Connection, instance: DagsterInstance, target: str
 ) -> None:
-    """Refuse a database behind the latest migration, and a flow while another or dbt still runs."""
+    """Refuse a database behind the latest migration, and a flow while another or dbt still runs. A
+    run left behind by its processes is ended first and holds nothing back."""
     head = ScriptDirectory.from_config(Config(str(ALEMBIC_INI))).get_current_head()
     current = None
     table = connection.execute("select to_regclass('alembic_version')").fetchone()
@@ -216,8 +220,9 @@ def refuse_unless_ready(
             f"the database is at migration {current}, not {head}: run make migrate",
         )
 
+    end_runs_left_behind(instance)
     running = instance.get_run_records(
-        RunsFilter(tags={FLOW_TAG: [BOOTSTRAP, SYNC]}, statuses=UNFINISHED), limit=1
+        RunsFilter(tags={FLOW_TAG: [BOOTSTRAP, SYNC]}, statuses=UNENDED), limit=1
     )
     if running:
         run = running[0].dagster_run
