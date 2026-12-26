@@ -1,0 +1,64 @@
+version: 2
+
+models:
+  - name: int_ipo_peer_companies
+    description: >
+      The ordinary shares of every company that has or had the name of a peer an offer document
+      names, one row per name and ISIN. Names are compared without their legal form, their
+      punctuation and the words the exchanges leave out or add.
+    columns:
+      - name: company_name
+        description: The peer as the document names it. Absent where no company has the name.
+        data_tests: [not_null]
+      - name: isin
+        description: An ISIN of the ordinary shares of a company of that name.
+        data_tests: [not_null]
+
+unit_tests:
+  - name: a_peer_is_matched_by_any_name_a_company_has_or_had
+    description: >
+      First is found by its former name, Second beside a security that is not its ordinary shares,
+      and Seventh by the name of the price file. Fourth is two companies, Third is not listed, and
+      Eighth is known a day later.
+    model: int_ipo_peer_companies
+    overrides:
+      vars: {as_of_date: "2026-12-21"}
+    given:
+      - input: ref('stg_ipo_document_facts')
+        format: csv
+        rows: |
+          field,item
+          peer_diluted_eps,First & Sons (India) Limited
+          peer_basic_eps,First & Sons (India) Limited
+          peer_diluted_eps,Second Ltd.
+          peer_diluted_eps,Third Limited
+          peer_diluted_eps,Fourth Limited
+          peer_diluted_eps,Seventh Company Limited
+          peer_diluted_eps,Eighth Limited
+          basic_eps,2026-03-31
+      - input: source('market', 'instrument_name')
+        format: csv
+        rows: |
+          isin,name,as_of_date
+          INE001A01011,First and Sons Ltd-$,2026-01-01
+          INE001A01011,Renamed Limited,2026-06-01
+          INE002A01011,SECOND LIMITED,2026-01-01
+          INE002A08011,Second Limited,2026-01-01
+          INE004A01011,Fourth Ltd,2026-01-01
+          INE004B01011,The Fourth Limited,2026-01-01
+          INE008A01011,Eighth Limited,2026-12-22
+      - input: source('market', 'instrument_master')
+        format: csv
+        rows: |
+          isin,name
+          INE007A01011,SEVENTH LTD.
+          INE008A01011,E8
+    expect:
+      format: csv
+      rows: |
+        company_name,isin
+        First & Sons (India) Limited,INE001A01011
+        Second Ltd.,INE002A01011
+        Fourth Limited,INE004A01011
+        Fourth Limited,INE004B01011
+        Seventh Company Limited,INE007A01011
