@@ -17,23 +17,24 @@ from pipelines.document_tables import Cell, Column, column_of, tables_of
 from pipelines.sources.bse.offer_documents import company_key
 
 HEADINGS = {
-    "name": re.compile(r"^name of", re.IGNORECASE),
+    "name": re.compile(r"^(?:name of|compan(?:y|ies)\b|particulars\b)", re.IGNORECASE),
     "price": re.compile(r"\bclosin ?g\b|market price|\bCMP\b", re.IGNORECASE),
-    "ratio": re.compile(r"\bP ?/ ?E|\bprice ?/ ?earnings", re.IGNORECASE),
+    "ratio": re.compile(r"\bP ?/ ?E|\bPE\b|\bprice ?/ ?earnings", re.IGNORECASE),
     "basic": re.compile(r"\bbasic\b", re.IGNORECASE),
     "diluted": re.compile(r"\bdilut", re.IGNORECASE),
 }
 FIGURES = ("price", "ratio", "basic", "diluted")
-EARNINGS = re.compile(r"\bEPS\b|earnings per", re.IGNORECASE)
-# Columns that can name a kind of earnings or a price beside what they hold, and other currencies.
+EARNINGS = re.compile(r"\bEPS\b|\bearnings? ?(?:/ ?\(?loss(?:es)?\)?)? ?per\b", re.IGNORECASE)
+# Columns that can name a kind of earnings beside what they hold.
 OTHERS = re.compile(
     r"\bNAV\b|net asset|net[\s-]*worth|\bRo\s?N\s?W\b|return on|\bP ?/ ?B|book value|revenue|\bPAT\b"
-    r"|face value|\bUSD\b|\$",
+    r"|face value",
     re.IGNORECASE,
 )
+CURRENCY = re.compile(r"\b(?:USD|EUR|GBP|JPY)\b|US ?\$|\(\$\)|[€£¥]")
 # The row above the peers, below that of the company itself.
 PEERS_BEGIN = re.compile(
-    r"\W*(?:indian )?(?:listed|industry|peer)\s+(?:peers?|group)\W*", re.IGNORECASE
+    r"\W*(?:(?:indian|domestic|listed|industry) )*peers?(?: group| companies)?\W*", re.IGNORECASE
 )
 
 # Stated under the heading its peers would stand under, since other sentences of a prospectus say it
@@ -54,9 +55,11 @@ PEERS_NAMED = re.compile(r"\bname of (?:the )?(?:compan|peer|entit)", re.IGNOREC
 
 MARKS = " ^*#@$\u2020\u2021"
 FIGURE = re.compile(r"\(?-?[0-9][0-9,]*(?:\.[0-9]{1,2})?\)?")
-FOOTNOTE = re.compile(r"(?: ?\([0-9]{1,2}\))+$")
-# A narrow column breaks a name inside a word, and no word is one small letter.
-BROKEN_WORD = re.compile(r"(?<=[a-z]) (?=[a-z](?: |$))")
+FOOTNOTE = re.compile(r"(?:\s*\((?:[0-9]{0,2}|[a-z]|[ivx]{1,4})\)|[\s,]+)+$")
+# A narrow column breaks a name inside a word, and few words of a name begin with a small letter.
+BROKEN_WORD = re.compile(
+    r"(?<=[a-z]) (?=(?!(?:of|and|the|for|in|by|de|on|to|at)\b)[a-z]+(?![\w.-]))"
+)
 OWN_ROW = re.compile(r"\W*(?:our|the|issuer) company\b.*|\W*(?:the )?issuer\W*", re.IGNORECASE)
 # What the parts of a broken figure make, always with its two decimals.
 BROKEN = re.compile(r"\(?-?[0-9][0-9,]*\.[0-9]{2}\)?")
@@ -132,6 +135,7 @@ def read_peers(pages: Sequence[Page], texts: Sequence[str]) -> PeersReading:
             held: Sequence[Sequence[Cell]]
             found, held = _headed(rows)
             if {"ratio", "basic", "diluted"} <= _named(found):
+                _check_years(found)
                 is_headed, columns = True, found
             elif continues and _is_aligned(rows, columns):
                 held = rows
@@ -182,10 +186,14 @@ def _reading(read: Sequence[Row]) -> PeersReading:
             reading.refused.append((row.name, row.fault or "it is not read"))
             continue
         before = first.setdefault(company_key(row.name), row.peer)
-        if (before.basic, before.diluted) != (row.peer.basic, row.peer.diluted):
+        if _figures(before) != _figures(row.peer):
             raise UntrustedPeers(f"a peer is stated in more than one way: {row.name!r}")
     reading.peers = list(first.values())
     return reading
+
+
+def _figures(peer: PrintedPeer) -> tuple[str | None, ...]:
+    return peer.price, peer.basic, peer.diluted, peer.ratio
 
 
 def _is_aligned(rows: Sequence[Sequence[Cell]], columns: Sequence[Column]) -> bool:
@@ -221,6 +229,17 @@ def _headed(rows: Sequence[Sequence[Cell]]) -> tuple[list[Column], list[Sequence
     return columns, []
 
 
+def _check_years(columns: Sequence[Column]) -> None:
+    """Refuse the two kinds of earnings of different years."""
+    years = [
+        set(re.findall(r"\b20[0-9]{2}\b", column.text))
+        for column in columns
+        if {"basic", "diluted"} & set(_names(column))
+    ]
+    if len({frozenset(each) for each in years if each}) > 1:
+        raise UntrustedPeers("the two kinds of earnings are of different years")
+
+
 def _add_headings(columns: list[Column], row: Sequence[Column]) -> None:
     """Join a line of the headings to the lines above it. One that stands over several, such as
     `EPS` over `Basic` and `Diluted`, is parted among them."""
@@ -244,12 +263,15 @@ def _add_headings(columns: list[Column], row: Sequence[Column]) -> None:
 
 def _names(column: Column | None) -> tuple[str, ...]:
     """What a heading names, two for one that holds both kinds of earnings."""
-    if column is None or OTHERS.search(column.text):
+    if column is None or CURRENCY.search(column.text):
         return ()
     named = tuple(name for name, fits in HEADINGS.items() if fits.search(column.text))
-    # A ratio can say which earnings it is based on.
-    if "ratio" in named:
-        return ("ratio",)
+    # A ratio can say which earnings it is based on, and a price of what share it is.
+    for name in ("ratio", "price"):
+        if name in named:
+            return (name,)
+    if OTHERS.search(column.text):
+        return ()
     is_earnings = EARNINGS.search(column.text) is not None
     return tuple(name for name in named if is_earnings or name not in ("basic", "diluted"))
 

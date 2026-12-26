@@ -290,6 +290,9 @@ def test_peers_abroad_are_refused_with_their_heading() -> None:
     [
         ("CreditAcces s Grameen Limited", "CreditAccess Grameen Limited"),
         ("N R Agarwal Industries Limited(1)(2)", "N R Agarwal Industries Limited"),
+        ("First Limited(), (a)", "First Limited"),
+        ("Seshasayee Paper and Boards Limite d", "Seshasayee Paper and Boards Limited"),
+        ("Diamond Infrastruct ure Limited", "Diamond Infrastructure Limited"),
         ("Data Patterns (India) Limited*", "Data Patterns (India) Limited"),
     ],
 )
@@ -304,6 +307,7 @@ def test_a_name_is_read_without_its_breaks_and_footnotes(printed: str, name: str
         {5: "NAV per share\n(diluted)"},
         {5: "Diluted\nshares"},
         {4: "EPS (Basic)\nin USD"},
+        {4: "Basic EPS\nand NAV"},
     ],
 )
 def test_a_column_of_something_else_is_not_read_as_earnings(columns: dict[int, str]) -> None:
@@ -311,3 +315,41 @@ def test_a_column_of_something_else_is_not_read_as_earnings(columns: dict[int, s
 
     with pytest.raises(UntrustedPeers, match="table are not known"):
         read((headings, BEGIN, FIRST), words="EPS (Basic) and diluted, P/E")
+
+
+@pytest.mark.parametrize(
+    ("basic", "diluted"),
+    [
+        ("Earning per\nshare (Basic)", "Earning per\nshare (Diluted)"),
+        ("Earnings/(Loss)\nper share Basic", "Earnings/(Loss)\nper share Diluted"),
+        ("EPS (Basic)$", "EPS (Diluted)$"),
+    ],
+)
+def test_the_headings_of_earnings_are_known_in_other_words(basic: str, diluted: str) -> None:
+    headings = ("Company", "Face value", "Closing price", "PE ratio", basic, diluted, "NAV")
+    begin = ("Peer companies", *BEGIN[1:])
+
+    assert names(read((headings, begin, FIRST), words="Basic, P/E, peers")) == ["First Limited"]
+
+
+def test_the_two_kinds_of_earnings_are_of_the_same_year() -> None:
+    headings = (*HEADINGS[:4], "EPS (Basic)\nFiscal 2025", "EPS (Diluted)\nFiscal 2026", "NAV")
+
+    with pytest.raises(UntrustedPeers, match="of different years"):
+        read((headings, BEGIN, FIRST))
+
+
+def test_a_peer_stated_twice_at_other_prices_is_refused() -> None:
+    later = ("First Limited", "10", "1,150.00", "23.00", "50.50", "50.00", "300.00")
+
+    with pytest.raises(UntrustedPeers, match="more than one way"):
+        read((HEADINGS, BEGIN, FIRST), (HEADINGS, BEGIN, later))
+
+
+@pytest.mark.parametrize("heading", ["EPS (Basic)", "Basic result"])
+def test_a_statement_beside_a_table_of_peers_is_not_taken_for_one(heading: str) -> None:
+    words = "Industry P/E ratio: There are no listed companies in India of a similar business."
+    rows = ((*HEADINGS[:4], heading, "Diluted result", "NAV"), BEGIN, FIRST)
+
+    with pytest.raises(UntrustedPeers, match="headings of the peers' table are not known"):
+        read(rows, words=words)
