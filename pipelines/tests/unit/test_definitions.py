@@ -9,7 +9,7 @@ from dagster import AssetKey, AssetSelection, Definitions, asset, define_asset_j
 from dagster._core.execution.api import create_execution_plan
 
 from pipelines.assets.ingestion.calendar import INGESTION_DAYS
-from pipelines.assets.transform.dbt import SOURCE_WRITERS, dbt_models, dbt_project
+from pipelines.assets.transform.dbt import SOURCE_WRITERS, dbt_models, dbt_project, ipo_models
 from pipelines.definitions import defs
 from pipelines.jobs import BOOTSTRAP, FLOW_TAG, SYNC, daily_sync, history_bootstrap
 
@@ -193,6 +193,44 @@ def test_the_models_alone_are_in_the_group_given_to_an_asset_that_names_none() -
     }
 
     assert unnamed == set(dbt_models.keys)
+
+
+def test_the_models_of_public_issues_are_a_step_of_their_own_after_the_market_s() -> None:
+    """The features wait for the market's models alone, so a public issue holds none of them back."""
+    plan = create_execution_plan(defs.resolve_job_def("daily_sync"))
+    waits_for = {step.key: step.get_execution_dependency_keys() for step in plan.steps}
+
+    assert waits_for["ipo_models"] == {"dbt_models"}
+    assert [step for step, others in waits_for.items() if "ipo_models" in others] == []
+    assert AssetKey("stg_ipo_issues") in ipo_models.keys
+
+
+def test_the_two_steps_share_no_model() -> None:
+    """A market view replaced by a sync takes every view built on it down until its own step runs."""
+    manifest = json.loads(dbt_project.manifest_path.read_text())
+    issues = {key for key, node in manifest["nodes"].items() if "ipo" in node.get("tags", [])}
+    models = {key for key in manifest["nodes"] if key.startswith(("model.", "seed."))}
+    crossing = {
+        key
+        for key in models
+        for parent in manifest["nodes"][key]["depends_on"].get("nodes", [])
+        if parent in models and (key in issues) != (parent in issues)
+    }
+
+    assert issues & models
+    assert crossing == set()
+
+
+def test_a_public_issue_failing_its_tests_only_warns() -> None:
+    manifest = json.loads(dbt_project.manifest_path.read_text())
+    severities = {
+        node["config"]["severity"].lower()
+        for key, node in manifest["nodes"].items()
+        if key.startswith("test.")
+        and any("_ipo_" in parent for parent in node["depends_on"]["nodes"])
+    }
+
+    assert severities == {"warn"}
 
 
 def test_the_capture_job_runs_the_issue_assets_alone_and_waits_for_no_flow() -> None:

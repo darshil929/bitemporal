@@ -141,7 +141,7 @@ class BootstrapEstimate:
 
 
 def stage_of(step: str) -> str:
-    if step == "dbt_models":
+    if step in ("dbt_models", "ipo_models"):
         return "models"
     return "features" if step.startswith("daily_feature") else "other"
 

@@ -22,6 +22,8 @@ models:
   bitemporal:
     staging:
       +materialized: view
+      ipo:
+        +tags: [ipo]
     intermediate:
       +materialized: view
     marts:
@@ -31,3 +33,10 @@ models:
       # The role the API connects as reads the marts and nothing beneath them.
       +grants:
         select: [bitemporal_api]
+
+# A row of a public issue that fails its test is reported, and fails no run of the market's figures.
+data_tests:
+  bitemporal:
+    staging:
+      ipo:
+        +severity: warn

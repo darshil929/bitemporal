@@ -49,7 +49,15 @@ from pipelines.assets.ingestion.calendar import INGESTION_DAYS
 from pipelines.assets.ingestion.corporate_actions import VENUE_TIME
 from pipelines.config.settings import DatabaseSettings
 from pipelines.flow_run_recovery import end_runs_left_behind
-from pipelines.jobs import BOOTSTRAP, FLOW_TAG, RANGE_END, RANGE_START, SYNC, sync_window
+from pipelines.jobs import (
+    BOOTSTRAP,
+    FLOW_TAG,
+    ISSUE_MODELS,
+    RANGE_END,
+    RANGE_START,
+    SYNC,
+    sync_window,
+)
 from pipelines.resources import Database
 
 RECENT = timedelta(days=730)
@@ -343,12 +351,19 @@ def run_times(record: RunRecord) -> tuple[datetime, datetime]:
 def report_from(
     record: RunRecord, events: Sequence[EventLogEntry], connection: psycopg.Connection
 ) -> FlowReport:
-    """A finished run's report from its stored events, against the assets that run planned."""
+    """A finished run's report from its stored events, against the assets that run planned.
+
+    What goes wrong among the models of public issues is a warning: a flow is judged by the
+    market's figures, which stand without them.
+    """
     counts: dict[str, dict[str, int]] = {}
     planned: set[str] = set()
+    issue_models: set[str] = set()
     checks: list[AssetCheckEvaluation] = []
+    issue_checks: list[AssetCheckEvaluation] = []
     failed_steps: set[str] = set()
     for event in (entry.dagster_event for entry in events if entry.dagster_event is not None):
+        is_of_issues = event.step_key == ISSUE_MODELS
         if event.is_step_materialization and event.asset_key is not None:
             metadata = event.step_materialization_data.materialization.metadata
             counts[event.asset_key.to_user_string()] = {
@@ -357,9 +372,9 @@ def report_from(
                 if isinstance(value.value, int)
             }
         elif event.is_asset_materialization_planned and event.asset_key is not None:
-            planned.add(event.asset_key.to_user_string())
+            (issue_models if is_of_issues else planned).add(event.asset_key.to_user_string())
         elif event.event_type == DagsterEventType.ASSET_CHECK_EVALUATION:
-            checks.append(event.asset_check_evaluation_data)
+            (issue_checks if is_of_issues else checks).append(event.asset_check_evaluation_data)
         elif event.is_step_failure and event.step_key is not None:
             failed_steps.add(event.step_key)
 
@@ -368,13 +383,21 @@ def report_from(
         for source, key, detail in connection.execute(FAILED_ATTEMPTS, run_times(record))
     ]
     checks_passed, warned_checks, failed_checks = checks_by_outcome(checks)
+    issues_passed, *issues_not_passed = checks_by_outcome(issue_checks)
+    warned_checks += [check for outcome in issues_not_passed for check in outcome]
+    if ISSUE_MODELS in failed_steps:
+        failed_steps.remove(ISSUE_MODELS)
+        warned_checks.append((f"{ISSUE_MODELS} step failed", None))
+        warned_checks += [
+            (f"{name} not built", None) for name in sorted(issue_models - set(counts))
+        ]
     tags = record.dagster_run.tags
     return FlowReport(
         first=date.fromisoformat(tags[RANGE_START]),
         last=date.fromisoformat(tags[RANGE_END]),
         counts=counts,
         failures=failures,
-        checks_passed=checks_passed,
+        checks_passed=checks_passed + issues_passed,
         warned_checks=warned_checks,
         failed_checks=failed_checks,
         failed_steps=sorted(failed_steps),
