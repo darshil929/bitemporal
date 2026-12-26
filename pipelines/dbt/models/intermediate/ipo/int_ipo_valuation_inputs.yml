@@ -1,0 +1,92 @@
+version: 2
+
+models:
+  - name: int_ipo_valuation_inputs
+    description: >
+      Every figure behind the price of an issue against the listed companies its offer document
+      names, one row per issue, input and item.
+    columns:
+      - name: issue_id
+        description: The issue.
+        data_tests: [not_null]
+      - name: input
+        description: What the figure is.
+        data_tests: [not_null]
+      - name: item
+        description: The listed company it is of. Empty for a figure of the issue.
+        data_tests: [not_null]
+      - name: value
+        description: The figure in its unit.
+      - name: unit
+        description: rupees, shares, rupees_per_share or times.
+      - name: period_date
+        description: The last day of the year the figure is of, or the day of a close.
+      - name: left_out_reason
+        description: Why a named company is not compared.
+      - name: source_id
+        description: Where the figure was published. Absent for one worked out from the others.
+      - name: document_id
+        description: The document it was read from, where it was.
+      - name: document_kind
+        description: drhp, rhp or prospectus.
+      - name: document_page
+        description: The page it stands on.
+      - name: quote
+        description: The words it stands in.
+      - name: read_at
+        description: When it was read.
+        data_tests: [not_null]
+      - name: missing_reason
+        description: Why it is missing, which leaves the issue not scored.
+
+unit_tests:
+  - name: a_figure_shows_where_it_was_published
+    description: >
+      Issue 1 is a lender whose net assets were read and whose shares were not. Its peer closed at
+      BSE. Nothing is known of issue 2.
+    model: int_ipo_valuation_inputs
+    given:
+      - input: ref('int_ipo_valuation')
+        format: csv
+        rows: |
+          issue_id,document_id,document_source_id,is_by_net_assets,price,price_source_id,fresh_shares,net_assets_per_share,company_missing_reason,peers_missing_reason
+          1,11,documents,true,100,terms,0,25,figures_not_read,fewer_than_three_peers
+          2,,,false,,,,,no_offer_document,no_offer_document
+      - input: ref('int_ipo_offer_parts')
+        format: csv
+        rows: |
+          issue_id,part,document_id,shares,rupees,page,quote
+          1,fresh_issue,11,,3000,1,Rs. 3000
+          1,offer_for_sale,11,9,,2,All
+      - input: ref('stg_ipo_document_facts')
+        format: csv
+        rows: |
+          document_id,field,item,page,quote
+          11,net_asset_value,2026-03-31,132,58.82
+          11,basic_eps,2026-03-31,130,9.17
+      - input: ref('int_ipo_peers')
+        format: csv
+        rows: |
+          issue_id,company_name,is_by_net_assets,per_share,source_id,document_id,page,quote,venue,trade_date,close,ratio,left_out_reason
+          1,First,true,50,documents,11,133,First 50,BSE,2026-12-24,100,2,
+          1,Second,true,,documents,11,133,Second,,,,,company_not_found
+    expect:
+      format: csv
+      rows: |
+        issue_id,input,value,period_date,source_id,document_page,quote,left_out_reason,missing_reason
+        1,price,100,,terms,,,,
+        1,shares_before_offer,,,documents,,,,figures_not_read
+        1,net_asset_value,25,2026-03-31,documents,132,58.82,,
+        1,fresh_issue,3000,,documents,1,Rs. 3000,,
+        1,company_ratio,,,,,,,figures_not_read
+        1,middle_ratio,,,,,,,fewer_than_three_peers
+        1,peer_close,100.0000,2026-12-24,bse_bhavcopy_equity,,,,
+        1,peer_net_asset_value,50,,documents,133,First 50,,
+        1,peer_ratio,2,2026-12-24,,,,,
+        1,peer_ratio,,,,,,company_not_found,
+        2,price,,,,,,,price_not_announced
+        2,shares_before_offer,,,,,,,no_offer_document
+        2,profit,,,,,,,no_offer_document
+        2,fresh_issue,,,,,,,no_offer_document
+        2,company_ratio,,,,,,,no_offer_document
+        2,middle_ratio,,,,,,,no_offer_document
