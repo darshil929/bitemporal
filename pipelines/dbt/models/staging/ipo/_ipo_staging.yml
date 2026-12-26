@@ -20,6 +20,37 @@ models:
         description: When the issue was first read.
         data_tests: [not_null]
 
+  - name: stg_ipo_identifiers
+    description: >
+      The latest value of each kind of name or number a source gave an issue, known on the as-of
+      date.
+    columns:
+      - name: issue_id
+        description: The issue named.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_ipo_issues')
+                field: issue_id
+      - name: kind
+        description: What the value is.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [name, cin, bse_ipo_no, exchange_symbol, isin]
+      - name: value
+        description: The name or number as the source prints it.
+        data_tests: [not_null]
+      - name: observed_at
+        description: When it was read.
+      - name: as_of_date
+        description: The day it became known.
+        data_tests: [not_null]
+      - name: source_id
+        description: The source that gave it.
+
   - name: stg_ipo_states
     description: The states each issue has reached, known on the as-of date.
     columns:
@@ -82,3 +113,22 @@ models:
         description: >
           Shares offered. Until the anchor investors are allotted, just before bidding opens, it
           takes in their part.
+
+unit_tests:
+  - name: terms_read_later_are_not_known_before
+    description: The last day of bidding as it stood on 21 Dec, before it was moved.
+    model: stg_ipo_terms
+    overrides:
+      vars: {as_of_date: "2026-12-21"}
+    given:
+      - input: source('public_issues', 'ipo_terms')
+        rows:
+          - {issue_id: 1, source_id: s, as_of_date: "2026-12-18", closes_on: "2026-12-21",
+             observed_at: "2026-12-18 11:00+05:30"}
+          - {issue_id: 1, source_id: s, as_of_date: "2026-12-21", closes_on: "2026-12-22",
+             observed_at: "2026-12-21 11:00+05:30"}
+          - {issue_id: 1, source_id: s, as_of_date: "2026-12-22", closes_on: "2026-12-23",
+             observed_at: "2026-12-22 11:00+05:30"}
+    expect:
+      rows:
+        - {issue_id: 1, closes_on: "2026-12-22"}

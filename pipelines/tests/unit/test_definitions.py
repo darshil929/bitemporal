@@ -202,7 +202,7 @@ def test_the_models_of_public_issues_are_a_step_of_their_own_after_the_market_s(
 
     assert waits_for["ipo_models"] == {"dbt_models"}
     assert [step for step, others in waits_for.items() if "ipo_models" in others] == []
-    assert AssetKey("stg_ipo_issues") in ipo_models.keys
+    assert AssetKey("mart_ipo_issues") in ipo_models.keys
 
 
 def test_the_two_steps_share_no_model() -> None:

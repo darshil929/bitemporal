@@ -7,6 +7,10 @@ sources:
     tables:
       - name: ipo_issue
         description: One row per public issue, under a key of its own from its first public notice.
+      - name: ipo_issue_identifier
+        description: >
+          Each name, registration, number, symbol or ISIN a source gives an issue, written when it
+          is first read or changes.
       - name: ipo_state_transition
         description: The states an issue reaches, each dated by the day it was known.
       - name: ipo_terms

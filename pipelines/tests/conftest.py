@@ -5,7 +5,7 @@ import pytest
 from alembic.config import Config
 from psycopg import sql
 
-from fixtures.database import MIGRATION_SCHEMA
+from fixtures.database import MIGRATION_SCHEMA, SEED_SCHEMA
 from pipelines.db.schema import CAPTURES_VIEW, FEATURES_VIEW, Base
 
 
@@ -15,6 +15,16 @@ def migrated_connection(migrated: Config, postgres_dsn: str) -> Iterator[psycopg
         postgres_dsn, options=f"-csearch_path={MIGRATION_SCHEMA},public"
     ) as connection:
         yield connection
+
+
+@pytest.fixture
+def issue_models(
+    seeded_models: psycopg.Connection, postgres_dsn: str
+) -> Iterator[psycopg.Connection]:
+    """The built models over tables holding no public issue. What a test writes is given up."""
+    with psycopg.connect(postgres_dsn, options=f"-csearch_path={SEED_SCHEMA},public") as connection:
+        yield connection
+        connection.rollback()
 
 
 @pytest.fixture
