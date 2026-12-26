@@ -114,6 +114,50 @@ models:
           Shares offered. Until the anchor investors are allotted, just before bidding opens, it
           takes in their part.
 
+  - name: stg_ipo_subscriptions
+    description: >
+      Each category of an issue's book at each reading known on the as-of date. A reading is
+      stored only where the book had moved.
+    columns:
+      - name: issue_id
+        description: The issue.
+        data_tests: [not_null]
+      - name: source_id
+        description: The source of the book.
+      - name: book
+        description: BSE's own book, or the one of both venues.
+        data_tests: [not_null]
+      - name: category
+        description: The kind of bidder, or the total.
+        data_tests: [not_null]
+      - name: observed_at
+        description: When the book was read.
+      - name: as_of_date
+        description: The day it was read.
+      - name: exchange_as_of
+        description: The time the exchange states for the book.
+        data_tests: [not_null]
+      - name: shares_offered
+        description: Shares offered to the category. Absent where none are set aside for it.
+      - name: shares_bid
+        description: Shares bid for.
+        data_tests: [not_null]
+      - name: applications
+        description: Applications made, which the exchange counts on the smaller platform alone.
+
+  - name: stg_ipo_captures
+    description: What came of each capture of an issue's books, known on the as-of date.
+    columns:
+      - name: issue_id
+        description: The issue.
+        data_tests: [not_null]
+      - name: scheduled_at
+        description: The time the capture was due.
+      - name: ran_at
+        description: When it ran. Absent for one that did not.
+      - name: outcome
+        description: stored, unchanged where no book had moved, failed or missed.
+
 unit_tests:
   - name: terms_read_later_are_not_known_before
     description: The last day of bidding as it stood on 21 Dec, before it was moved.

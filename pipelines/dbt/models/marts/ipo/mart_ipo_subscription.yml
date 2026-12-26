@@ -1,0 +1,163 @@
+version: 2
+
+models:
+  - name: mart_ipo_subscription
+    description: >
+      The demand for each public issue by kind of bidder, one row per category of a book at each
+      reading that moved. A category can be a part of another: institutions, non_institutional,
+      retail, employees, shareholders and policy_holders make up the total, and every other row is
+      a part of institutions or of non_institutional. Never add a part to its whole.
+    columns:
+      - name: issue_id
+        data_type: bigint
+        description: The issue.
+        data_tests: [not_null]
+      - name: source_id
+        data_type: text
+        description: The source of the book.
+      - name: book
+        data_type: text
+        description: >
+          consolidated is the book of both venues and the one to show. bse is the part bid at BSE,
+          read for a mainboard issue alone.
+      - name: category
+        data_type: text
+        description: >
+          The kind of bidder. retail is a person bidding up to Rs 2 lakh on the main board, and a
+          person making the smallest application on the platform for smaller companies.
+      - name: observed_at
+        data_type: timestamp with time zone
+        description: When the book was read.
+      - name: as_of_date
+        data_type: date
+        description: The day it was read.
+      - name: exchange_as_of
+        data_type: timestamp with time zone
+        description: The time the exchange states for the book, which dates its figures.
+      - name: bidding_date
+        data_type: date
+        description: The day in India the figures are of.
+      - name: shares_offered
+        data_type: bigint
+        description: >
+          Shares offered to the category, without the anchor investors' part. Absent where none are
+          set aside for it.
+      - name: shares_bid
+        data_type: bigint
+        description: Shares bid for.
+      - name: applications
+        data_type: bigint
+        description: >
+          Applications made. The exchange publishes the count on the platform for smaller companies
+          alone, so it is absent on the main board.
+      - name: times_subscribed
+        data_type: numeric
+        description: Shares bid for over shares offered. Absent where none are offered.
+      - name: is_last_of_day
+        data_type: boolean
+        description: Whether this is the last reading of the book for its bidding date.
+      - name: is_latest
+        data_type: boolean
+        description: Whether this is the latest reading of the book.
+      - name: is_closing_book
+        data_type: boolean
+        description: >
+          Whether this is the book as bidding closed: the latest, once a capture has read it 15
+          minutes or more after the last bid could be made.
+      - name: halves_agree
+        data_type: boolean
+        description: >
+          On the non-institutional row and its two halves, whether the halves add up to it. The
+          halves are to be shown only where they do. Absent on every other row, and where the book
+          lacks one of the halves.
+
+unit_tests:
+  - name: a_book_is_closing_once_read_late_enough
+    description: >
+      The last reading of a day stands for it, the day being India's by the exchange's own time. A
+      later last day of bidding leaves no closing book until it has passed too.
+    model: mart_ipo_subscription
+    given:
+      - input: ref('stg_ipo_terms')
+        format: csv
+        rows: |
+          issue_id,source_id,closes_on
+          1,bse_public_issues,2026-12-22
+          2,bse_public_issues,2026-12-23
+          2,prospectus,2026-12-21
+          3,bse_public_issues,2026-12-22
+      - input: ref('stg_ipo_captures')
+        format: csv
+        rows: |
+          issue_id,ran_at,outcome
+          1,2026-12-22 19:15+05:30,unchanged
+          2,2026-12-22 19:15+05:30,stored
+          2,2026-12-23 19:15+05:30,failed
+          3,2026-12-22 19:14+05:30,stored
+      - input: ref('stg_ipo_subscriptions')
+        format: csv
+        rows: |
+          issue_id,source_id,book,category,observed_at,exchange_as_of,shares_offered,shares_bid
+          1,s,bse,retail,2026-12-22 11:00+05:30,2026-12-21 19:00+05:30,1000,500
+          1,s,bse,retail,2026-12-22 14:00+05:30,2026-12-22 00:30+05:30,1000,1500
+          1,s,bse,retail,2026-12-22 17:15+05:30,2026-12-22 17:14+05:30,1000,2500
+          2,s,bse,retail,2026-12-22 17:15+05:30,2026-12-22 17:14+05:30,,0
+          3,s,bse,retail,2026-12-22 19:14+05:30,2026-12-22 19:00+05:30,,0
+    expect:
+      format: csv
+      rows: |
+        issue_id,bidding_date,times_subscribed,is_last_of_day,is_latest,is_closing_book
+        1,2026-12-21,0.5000,true,false,false
+        1,2026-12-22,1.5000,false,false,false
+        1,2026-12-22,2.5000,true,true,true
+        2,2026-12-22,,true,true,false
+        3,2026-12-22,,true,true,false
+
+  - name: the_halves_are_held_to_their_whole_in_every_count
+    description: >
+      Anjali Labtech's are bid for as their whole is and are offered less than it. The second book
+      differs in its bids alone, the third in its applications alone, and the last lacks a half.
+    model: mart_ipo_subscription
+    given:
+      - input: ref('stg_ipo_terms')
+        rows: []
+      - input: ref('stg_ipo_captures')
+        rows: []
+      - input: ref('stg_ipo_subscriptions')
+        format: csv
+        rows: |
+          issue_id,category,shares_offered,shares_bid,applications
+          1,non_institutional,3222656,390043458,
+          1,non_institutional_above_10_lakh,2040817,273453840,
+          1,non_institutional_up_to_10_lakh,1020408,116589618,
+          2,non_institutional,300,900,
+          2,non_institutional_above_10_lakh,200,500,
+          2,non_institutional_up_to_10_lakh,100,300,
+          3,non_institutional,300,900,9
+          3,non_institutional_above_10_lakh,200,600,5
+          3,non_institutional_up_to_10_lakh,100,300,3
+          4,non_institutional,300,900,8
+          4,non_institutional_above_10_lakh,200,600,5
+          4,non_institutional_up_to_10_lakh,100,300,3
+          4,retail,300,900,5
+          5,non_institutional,300,900,
+          5,non_institutional_above_10_lakh,300,900,
+    expect:
+      format: csv
+      rows: |
+        issue_id,category,halves_agree
+        1,non_institutional,false
+        1,non_institutional_above_10_lakh,false
+        1,non_institutional_up_to_10_lakh,false
+        2,non_institutional,false
+        2,non_institutional_above_10_lakh,false
+        2,non_institutional_up_to_10_lakh,false
+        3,non_institutional,false
+        3,non_institutional_above_10_lakh,false
+        3,non_institutional_up_to_10_lakh,false
+        4,non_institutional,true
+        4,non_institutional_above_10_lakh,true
+        4,non_institutional_up_to_10_lakh,true
+        4,retail,
+        5,non_institutional,
+        5,non_institutional_above_10_lakh,

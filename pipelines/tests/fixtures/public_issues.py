@@ -8,6 +8,8 @@ import psycopg
 from pipelines.india_clock import INDIA
 from pipelines.ipo_bidding_states import open_bidding
 from pipelines.ipo_issue_matching import store_issue
+from pipelines.ipo_subscription_capture import store_book
+from pipelines.sources.bse.ipo_subscription import BOOKS, parse_book
 from pipelines.sources.bse.public_issues import PublicIssue, parse_issues, parse_terms
 
 ANSWERS = Path(__file__).parent / "cassettes"
@@ -46,3 +48,13 @@ def add_recorded_issue(
     stored = store_issue(connection, issue, parse_terms(payload, number), read_at)
     open_bidding(connection, stored.issue_id, issue, read_at)
     return stored.issue_id
+
+
+def add_recorded_books(connection: psycopg.Connection, issue_id: int, number: str) -> None:
+    """Store the books of an issue as recorded at its close."""
+    folder = ANSWERS / "bse_ipo_subscription"
+    board = recorded_issue(number).board
+    for endpoint in BOOKS[board]:
+        kind = "sme" if board == "sme" else endpoint.book
+        book = parse_book((folder / f"{number}_{kind}.json").read_bytes(), endpoint)
+        store_book(connection, issue_id, book, book.exchange_as_of)
