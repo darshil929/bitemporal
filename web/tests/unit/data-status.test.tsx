@@ -114,6 +114,9 @@ test("a sync running names its days, stage and the time left", () => {
     state: "updating",
     running: {
       request_id: 1,
+      run_id: "run-1",
+      started_by: "request",
+      stages: [],
       flow: "sync",
       first_day: "2026-11-08",
       last_day: "2026-11-14",
@@ -131,6 +134,46 @@ test("a sync running names its days, stage and the time left", () => {
     detail: "Models, about 14 min left",
     flagged: false,
   });
+});
+
+test("a sync started outside the application says what started it", () => {
+  const terminal: NonNullable<DataStatus["running"]> = {
+    request_id: null,
+    run_id: "terminal",
+    started_by: "command_line",
+    stages: [],
+    flow: "sync",
+    first_day: "2026-11-08",
+    last_day: "2026-11-14",
+    status: "running",
+    requested_at: "2026-11-14 15:00:00+00:00",
+    started_at: "2026-11-14 15:00:20+00:00",
+    current_stage: "prices",
+    time_left: null,
+  };
+  const queued: typeof terminal = {
+    ...terminal,
+    started_by: "schedule",
+    status: "requested",
+    started_at: null,
+    current_stage: null,
+  };
+
+  expect(
+    [terminal, queued].map((running) => {
+      const row = factRows({ ...FRESH, running }, true)[3];
+      return [row.value, row.detail];
+    }),
+  ).toEqual([
+    [
+      "8 to 14 Nov 2026, started from the command line 14 Nov 2026, 20:30",
+      "Prices",
+    ],
+    [
+      "8 to 14 Nov 2026, queued by the schedule 14 Nov 2026, 20:30",
+      "Waiting to start",
+    ],
+  ]);
 });
 
 test("days never asked for are counted to an admin", () => {

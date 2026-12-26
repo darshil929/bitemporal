@@ -5,8 +5,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from api.schemas.flow_requests import RunStarter
 from api.schemas.flow_run_estimates import DurationResponse
-from api.schemas.flow_run_progress import StageName
+from api.schemas.flow_run_progress import StageName, StageResponse
 from api.schemas.market import Venue
 
 
@@ -42,17 +43,23 @@ class LastRunResponse(BaseModel):
 
 
 class RunningSyncResponse(BaseModel):
-    """The request waiting or running, its days, and while it runs the stage and the time left."""
+    """The sync or history load waiting or running, however it was started, with its days and its
+    stages, and while it runs the stage and the time left. `request_id` is null for one started
+    outside the application, which is shown within about 30 seconds of its start; `run_id` is null
+    until the run exists."""
 
     model_config = ConfigDict(from_attributes=True)
 
-    request_id: int
+    request_id: int | None
+    run_id: str | None
+    started_by: RunStarter
     flow: Literal["bootstrap", "sync"]
     first_day: date
     last_day: date
     status: Literal["requested", "running", "cancelling"]
     requested_at: datetime
     started_at: datetime | None
+    stages: list[StageResponse]
     current_stage: StageName | None
     time_left: DurationResponse | None
 
@@ -95,7 +102,7 @@ class DataStatusResponse(BaseModel):
     first that applies: `failed` when the last run failed; `stale` when a weekday after the day the
     pages show has ended without figures and its files were due by 07:30 India time the next
     morning, a weekday both venues' price files answered not published excepted; `updating` while a
-    request waits or runs; else `fresh`. The state is of the market data alone; `issue_captures` is
+    sync or history load waits or runs, however it was started; else `fresh`. The state is of the market data alone; `issue_captures` is
     null until a capture of a public issue has been due."""
 
     model_config = ConfigDict(from_attributes=True)

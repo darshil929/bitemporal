@@ -128,6 +128,9 @@ test("a history load already running shows where it stands when the page opens",
         state: "updating",
         running: {
           request_id: 4,
+          run_id: "run",
+          started_by: "request",
+          stages: [],
           flow: "bootstrap",
           first_day: "2024-12-06",
           last_day: "2026-12-05",
@@ -213,11 +216,14 @@ test("a sync started elsewhere holds the history load back and is named", async 
   );
 });
 
-const RUNNING_STATUS = (request_id: number): DataStatus => ({
+const RUNNING_STATUS = (request_id: number | null): DataStatus => ({
   ...EMPTY,
   state: "updating",
   running: {
     request_id,
+    run_id: "loading",
+    started_by: request_id === null ? "command_line" : "request",
+    stages: [{ stage: "prices", state: "running" }],
     flow: "bootstrap",
     first_day: "2024-12-06",
     last_day: "2026-12-05",
@@ -227,6 +233,24 @@ const RUNNING_STATUS = (request_id: number): DataStatus => ({
     current_stage: "prices",
     time_left: null,
   },
+});
+
+test("a history load started elsewhere has no request to open", async () => {
+  answering({
+    "GET /data/status": [200, RUNNING_STATUS(null)],
+    "GET /data/bootstrap/estimate": [200, ESTIMATE],
+  });
+  showHistoryLoad();
+
+  expect(
+    await screen.findByRole("heading", { name: "Load the history" }),
+  ).toBeTruthy();
+  await screen.findByText("Recent years");
+  expect(
+    fetchMock.mock.calls.some(([request]) =>
+      request?.url.includes("/data/requests/"),
+    ),
+  ).toBe(false);
 });
 
 const YEARS = {

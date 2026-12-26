@@ -22,8 +22,9 @@ import {
   STATE_WORDS,
 } from "@/lib/data-status";
 
-// Read again every minute, and every ten seconds while a sync waits or runs.
-const READ_EVERY_MS = 60_000;
+// Read again every thirty seconds, as often as the flows mark the runs under way, and every ten
+// while one waits or runs.
+const READ_EVERY_MS = 30_000;
 const READ_WHILE_UPDATING_MS = 10_000;
 
 export const readStatusEvery = (query: {

@@ -139,14 +139,19 @@ function runningRow({ running }: DataStatus): FactRow {
     return { label: "Sync running", value: "None", flagged: false };
   }
   const days = formatDayRange(running.first_day, running.last_day);
+  const starter = STARTER_WORDS[running.started_by] ?? "";
   if (running.started_at === null) {
+    const isRequest = running.request_id !== null;
+    const moment = formatDateTime(running.requested_at);
     return {
       label: "Sync running",
-      value: `${days}, requested ${formatDateTime(running.requested_at)}`,
+      value: `${days}, ${isRequest ? "requested" : `queued${starter}`} ${moment}`,
       detail:
         running.status === "cancelling"
           ? "Cancelling"
-          : "Starting within about 30 seconds",
+          : isRequest
+            ? "Starting within about 30 seconds"
+            : "Waiting to start",
       flagged: false,
     };
   }
@@ -162,7 +167,7 @@ function runningRow({ running }: DataStatus): FactRow {
       : [stage, left].filter(Boolean).join(", ");
   return {
     label: "Sync running",
-    value: `${days}, started ${formatDateTime(running.started_at)}`,
+    value: `${days}, started${starter} ${formatDateTime(running.started_at)}`,
     detail: progress || undefined,
     flagged: false,
   };

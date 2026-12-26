@@ -103,7 +103,11 @@ export function HistoryLoad() {
   });
   const running = status.data?.running;
   // A history load waiting or running stays shown once it ends.
-  if (requestId === null && running?.flow === "bootstrap") {
+  if (
+    requestId === null &&
+    running?.flow === "bootstrap" &&
+    running.request_id !== null
+  ) {
     setRequestId(running.request_id);
   }
   const estimate = apiQueries.useQuery("get", "/data/bootstrap/estimate");
