@@ -1,6 +1,11 @@
 import { expect, test } from "vitest";
 
-import { type DataStatus, factRows, pillText } from "@/lib/data-status";
+import {
+  bannerNotice,
+  type DataStatus,
+  factRows,
+  pillText,
+} from "@/lib/data-status";
 import { formatDayRange, formatWeekday } from "@/lib/format";
 
 const RUN: NonNullable<DataStatus["last_run"]> = {
@@ -134,6 +139,30 @@ test("a sync running names its days, stage and the time left", () => {
     detail: "Models, about 14 min left",
     flagged: false,
   });
+});
+
+test.each<[string, Partial<DataStatus>, string | undefined, string[]]>([
+  [
+    "a failed sync",
+    { last_run: FAILED.last_run },
+    "Figures are for 9 Nov 2026. The sync of 9 Nov failed: the models step failed.",
+    ["Last sync"],
+  ],
+  [
+    "a day without figures",
+    { stale_since: "2026-11-11" },
+    "Figures are for 9 Nov 2026. Wed 11 Nov 2026 has no figures, and its morning sync time has passed.",
+    ["No figures for"],
+  ],
+  ["nothing amiss", {}, undefined, []],
+])("while a sync runs, %s stays told", (_, amiss, banner, flagged) => {
+  const updating: DataStatus = { ...FRESH, ...amiss, state: "updating" };
+
+  expect(pillText(updating)).toBe("Updating, 9 Nov");
+  expect(bannerNotice(updating)?.text).toBe(banner);
+  expect(labels(factRows(updating, true).filter((row) => row.flagged))).toEqual(
+    flagged,
+  );
 });
 
 test("a sync started outside the application says what started it", () => {

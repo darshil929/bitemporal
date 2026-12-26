@@ -32,8 +32,12 @@ STAND_INS = (
         " fetched_at timestamptz default now())"
     ),
     "create table mart_sources (source_id text, first_day date)",
+    (
+        "create table mart_fetch_attempts (ingestion_id bigint, source_id text, partition_key text,"
+        " outcome text, fetched_at timestamptz, row_count integer, detail text)"
+    ),
 )
-MARTS = ("mart_trading_days", "mart_source_days", "mart_sources")
+MARTS = ("mart_trading_days", "mart_source_days", "mart_sources", "mart_fetch_attempts")
 VERDICT = (
     "insert into trading_day"
     " (venue, trade_date, as_of_date, is_complete, bars, divergent_instruments, detail)"
@@ -57,6 +61,12 @@ UNDER_WAY = (
     "insert into flow_run_under_way (run_id, flow, first_day, last_day, started_by, queued_at,"
     " started_at, seen_at) values (%s, 'sync', '2026-10-04', '2026-10-10', %s,"
     " '2026-10-10 08:00+00', %s, now() - %s * interval '1 minute')"
+)
+# A run of the request, recorded now and started before the failed one, which stays the last run.
+OWN_RUN = (
+    "insert into flow_run (run_id, flow, first_day, last_day, started_at, ended_at, outcome,"
+    " checks_passed, request_id) select 'recent', 'sync', '2026-10-04', '2026-10-10',"
+    " '2026-10-08 08:00+00', '2026-10-08 08:20+00', 'succeeded', 0, id from flow_request"
 )
 STEP = (
     "insert into flow_run_step (run_id, step, started_at, ended_at, outcome)"
@@ -347,15 +357,9 @@ async def test_a_running_sync_names_its_stage_and_the_time_left(status: Status) 
         status.execute(STEP, ("2026-10-09 16:01:00+00", step, seconds))
     status.execute(REQUEST, ("started", "2026-10-10 15:00+00"))
     status.execute(STEP, ("live", "bse_bhavcopy", 18))
-    status.execute(
-        "create table mart_fetch_attempts (ingestion_id bigint, source_id text, partition_key text,"
-        " outcome text, fetched_at timestamptz, row_count integer, detail text)"
-    )
-    status.execute("grant select on mart_fetch_attempts to bitemporal_api")
 
     running = (await status.read()).json()["running"]
 
-    status.execute("drop table mart_fetch_attempts")
     assert (running["status"], running["current_stage"]) == ("running", "models")
     assert running["time_left"] == {"seconds": 700, "minutes": 12}
 
@@ -425,17 +429,54 @@ async def test_the_application_s_own_request_is_shown_by_its_request(status: Sta
     assert isinstance((await status.read()).json()["running"]["request_id"], int)
 
 
-async def test_a_failure_or_staleness_outranks_a_sync_running(
+async def test_a_sync_running_outranks_a_failure_and_staleness_and_both_stay_told(
     status: Status, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     status.published("2026-10-09")
-    status.run("2026-10-09 16:01:00+00")
-    status.execute(REQUEST, ("requested", None))
-    at(monkeypatch, "2026-10-13 09:00")
-    stale = (await status.read()).json()["state"]
     status.run("2026-10-12 16:01:00+00", "failed", steps=Jsonb(["dbt_models"]))
+    at(monkeypatch, "2026-10-13 09:00")
+    before = (await status.read()).json()
+    status.under_way("terminal", started="2026-10-13 03:20+00")
 
-    assert (stale, (await status.read()).json()["state"]) == ("stale", "failed")
+    shown = (await status.read()).json()
+
+    assert (before["state"], shown["state"]) == ("failed", "updating")
+    assert (shown["last_run"]["outcome"], shown["stale_since"]) == ("failed", "2026-10-12")
+
+
+@pytest.mark.parametrize("request_status", ["requested", "started"])
+@pytest.mark.parametrize(
+    ("sign", "state"), [(None, "failed"), ("marked", "updating"), ("recorded", "updating")]
+)
+async def test_a_request_the_flows_give_no_sign_of_hides_no_failure(
+    status: Status, request_status: str, sign: str | None, state: str
+) -> None:
+    """A request waits for good while the daemon is stopped; between the two runs of a history load
+    none is marked."""
+    status.published("2026-10-09")
+    status.run("2026-10-09 16:01:00+00", "failed", steps=Jsonb(["dbt_models"]))
+    asked = "2026-10-10 08:00+00"
+    status.execute(REQUEST, (request_status, asked if request_status == "started" else None))
+    status.execute("update flow_request set requested_at = %s", (asked,))
+    if sign == "marked":
+        status.under_way("live", "request", started=asked)
+    if sign == "recorded":
+        status.execute(OWN_RUN)
+
+    shown = (await status.read()).json()
+
+    assert (shown["state"], shown["running"]["request_id"] is not None) == (state, True)
+
+
+async def test_a_request_long_waited_for_counts_once_it_starts(status: Status) -> None:
+    """Its run is first marked up to 30 seconds after the request starts."""
+    status.run("2026-10-09 16:01:00+00", "failed", steps=Jsonb(["dbt_models"]))
+    status.execute(REQUEST, ("started", "2026-10-10 08:00+00"))
+    status.execute(
+        "update flow_request set requested_at = '2026-10-10 08:00+00', started_at = now()"
+    )
+
+    assert (await status.read()).json()["state"] == "updating"
 
 
 async def test_a_day_whose_every_capture_ran_names_none_missed(status: Status) -> None:
