@@ -119,6 +119,7 @@ def test_the_documents_of_every_issue_are_read_and_stored_once(database: Pointed
     assert rows(database, offered) == [
         ("fresh_issue_shares", "Nil"),
         ("offer_for_sale_shares", "16,191,500"),
+        ("shares_before_offer", "89,675,000"),
         ("total_shares", "16,191,500"),
     ]
 
@@ -133,6 +134,7 @@ def test_the_basis_of_the_price_is_stored_by_year_and_by_peer(database: PointedD
     assert rows(database, basis) == [
         ("2026-03-31", "basic_eps", "7.84", "₹", 2),
         ("2026-03-31", "diluted_eps", "7.84", "₹", 2),
+        ("2026-03-31", "profit", "702.77", "₹ million", 2),
         ("Allied Digital Services Ltd", "peer_basic_eps", "6.30", "₹", 2),
         ("Allied Digital Services Ltd", "peer_diluted_eps", "6.25", "₹", 2),
         ("Allied Digital Services Ltd", "peer_price", "102.56", "₹", 2),

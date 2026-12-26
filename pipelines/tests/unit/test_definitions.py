@@ -200,7 +200,8 @@ def test_the_models_of_public_issues_are_a_step_of_their_own_after_the_market_s(
     plan = create_execution_plan(defs.resolve_job_def("daily_sync"))
     waits_for = {step.key: step.get_execution_dependency_keys() for step in plan.steps}
 
-    assert waits_for["ipo_models"] == {"dbt_models"}
+    others = {step for step in waits_for["ipo_models"] if not step.startswith("market__")}
+    assert others == {"dbt_models"}
     assert [step for step, others in waits_for.items() if "ipo_models" in others] == []
     assert AssetKey("mart_ipo_issues") in ipo_models.keys
 
@@ -221,15 +222,19 @@ def test_the_two_steps_share_no_model() -> None:
     assert crossing == set()
 
 
-def test_every_table_of_public_issues_is_read_as_of_a_date() -> None:
+def test_every_table_a_model_of_public_issues_reads_is_read_as_of_a_date() -> None:
     """A past day is then read as it stood, whatever was learned since."""
     nodes = json.loads(dbt_project.manifest_path.read_text())["nodes"].values()
-    staged = {
-        node["name"]: node["raw_code"] for node in nodes if node["name"].startswith("stg_ipo_")
+    reading = {
+        node["name"]: node["raw_code"]
+        for node in nodes
+        if node["resource_type"] == "model"
+        and "ipo" in node["tags"]
+        and "source(" in node["raw_code"]
     }
 
-    assert len(staged) == 8
-    assert [name for name, code in staged.items() if 'var("as_of_date"' not in code] == []
+    assert len([name for name in reading if name.startswith("stg_ipo_")]) == 8
+    assert [name for name, code in reading.items() if 'var("as_of_date"' not in code] == []
 
 
 def test_a_public_issue_failing_its_tests_only_warns() -> None:

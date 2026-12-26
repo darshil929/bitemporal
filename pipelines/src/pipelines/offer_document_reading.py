@@ -20,12 +20,19 @@ from pydantic import BaseModel
 from pypdfium2 import PdfDocument, PdfiumError
 
 from pipelines.offer_earnings_reading import UntrustedEarnings, YearEarnings, read_earnings
+from pipelines.offer_net_assets_reading import (
+    UntrustedNetAssets,
+    read_business,
+    read_net_assets,
+)
 from pipelines.offer_parts_reading import PrintedValue, UntrustedTable, read_parts
-from pipelines.offer_peers_reading import PeersReading, UntrustedPeers, read_peers
+from pipelines.offer_peer_rows_reading import read_named_peers
+from pipelines.offer_peers_reading import PeersReading, UntrustedPeers
+from pipelines.offer_profit_reading import UntrustedProfit, read_profit, read_shares
 from pipelines.sources.errors import SchemaDrift
 
 # Raised with any change to what is read or how, so the values of each stand apart.
-READER_VERSION = "2"
+READER_VERSION = "3"
 
 # A prospectus of 600 pages takes about three seconds.
 READ_WITHIN_SECONDS = 60.0
@@ -134,12 +141,28 @@ def _price_basis(pages: Sequence[Page], payload: bytes) -> tuple[list[PrintedVal
         return [], ["the text of its pages cannot be searched"]
     values: list[PrintedValue] = []
     faults: list[str] = []
+    years: tuple[YearEarnings, ...] = ()
     try:
-        values += (value for year in read_earnings(pages, texts) for value in _of_year(year))
+        years = read_earnings(pages, texts)
+        values += (value for year in years for value in _of_year(year))
     except UntrustedEarnings as refusal:
         faults.append(str(refusal))
     try:
-        peers = read_peers(pages, texts)
+        shares = read_shares(texts)
+        values.append(shares)
+        if years:
+            values.append(read_profit(texts, years, shares))
+    except UntrustedProfit as refusal:
+        faults.append(str(refusal))
+    try:
+        if business := read_business(texts):
+            values.append(business)
+            if years:
+                values.append(read_net_assets(texts, years[0].year_end))
+    except UntrustedNetAssets as refusal:
+        faults.append(str(refusal))
+    try:
+        peers = read_named_peers(pages, texts, years[0] if years else None)
     except UntrustedPeers as refusal:
         faults.append(str(refusal))
     else:
@@ -178,6 +201,7 @@ def _of_peers(reading: PeersReading) -> Iterator[PrintedValue]:
             ("peer_basic_eps", peer.basic, "₹"),
             ("peer_diluted_eps", peer.diluted, "₹"),
             ("peer_price_to_earnings", peer.ratio, None),
+            ("peer_net_asset_value", peer.net_assets, "₹"),
         ):
             if value is not None:
                 yield PrintedValue(
@@ -188,6 +212,15 @@ def _of_peers(reading: PeersReading) -> Iterator[PrintedValue]:
                     page=peer.page,
                     quote=peer.quote,
                 )
+    if reading.peers and reading.refused:
+        # The others are no whole comparison without it.
+        yield PrintedValue(
+            field="unread_peers",
+            value=str(len(reading.refused)),
+            unit=None,
+            page=reading.peers[-1].page,
+            quote="; ".join(name for name, _ in reading.refused),
+        )
 
 
 def _is_readable(pages: Sequence[Page]) -> bool:

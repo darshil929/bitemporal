@@ -279,7 +279,7 @@ def _year_end(label: str, texts: Sequence[str]) -> date:
     if PART_OF_YEAR.search(label):
         raise unknown
     try:
-        dates = [_date(stated) for stated in DATED.finditer(label)]
+        dates = [date_of(stated) for stated in DATED.finditer(label)]
         if not dates and (defined := _defined_end(label, texts)):
             dates = [defined]
     except ValueError as error:
@@ -293,7 +293,7 @@ def _year_end(label: str, texts: Sequence[str]) -> date:
     return last
 
 
-def _date(stated: re.Match[str]) -> date:
+def date_of(stated: re.Match[str]) -> date:
     month = stated["month"] or stated["month_next"]
     day = stated["day"] or stated["day_first"]
     return date(int(stated["year"] or stated["year_last"]), MONTHS[month.lower()], int(day))

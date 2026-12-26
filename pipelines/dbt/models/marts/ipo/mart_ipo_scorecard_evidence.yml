@@ -3,8 +3,8 @@ version: 2
 models:
   - name: mart_ipo_scorecard_evidence
     description: >
-      Every input behind a component score, one row per issue, component and input. An input that is
-      missing has a row with its reason and no value.
+      Every input behind a component score, one row per issue, component, input and item. An input
+      that is missing has a row with its reason and no value, and leaves the component not scored.
     columns:
       - name: issue_id
         data_type: bigint
@@ -18,17 +18,39 @@ models:
         data_type: text
         description: >
           fresh_issue is what the company raises, offer_for_sale what its holders sell, and price
-          the one used where the two are stated in different measures.
+          the one used where the two are stated in different measures. For valuation, price is the
+          top of the band; shares_before_offer and fresh_issue what is counted, the second in shares or
+          in rupees as the document states it; profit that of
+          the last financial year, or net_asset_value for a lender or an insurer; company_ratio
+          the price of the whole over it; and middle_ratio that of the middle company compared.
+          peer_close, peer_earnings or peer_net_asset_value, and peer_ratio are of each listed
+          company the offer document names.
+        data_tests: [not_null]
+      - name: item
+        data_type: text
+        description: The listed company a peer's input is of. Empty for an input of the issue.
         data_tests: [not_null]
       - name: value
         data_type: numeric
         description: The input's value in its unit.
       - name: unit
         data_type: text
-        description: rupees, shares or rupees_per_share.
+        description: rupees, shares, rupees_per_share or times.
+      - name: period_date
+        data_type: date
+        description: >
+          The last day of the year a figure of the issue is of, or the day of a close. Absent for
+          the earnings of a peer, whose year the document can print in a note alone.
       - name: missing_reason
         data_type: text
         description: Why there is no value.
+      - name: left_out_reason
+        data_type: text
+        description: >
+          Why a named company is not compared, which leaves the others to be: company_not_found
+          where no one company of its name traded before bidding opened; named_twice; no_recent_close
+          in the 20 days before; capital_changed since the last financial year of the issue, by any
+          action but a buyback; figure_not_read; made_a_loss; or above_100_times_earnings.
       - name: source_id
         data_type: text
         description: Where the value was published.
@@ -46,4 +68,4 @@ models:
         description: The words it stands in.
       - name: as_of_timestamp
         data_type: timestamp with time zone
-        description: When it was read.
+        description: When it was read, or the end of the day a close is dated.

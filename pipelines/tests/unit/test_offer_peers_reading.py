@@ -527,3 +527,18 @@ def test_peers_can_follow_a_company_without_a_price() -> None:
     ]
     with pytest.raises(UntrustedPeers, match="not drawn as a table"):
         read((HEADINGS, offered, FIRST, SECOND), words="Its peers")
+
+
+@pytest.mark.parametrize(
+    ("ratio", "value"), [("3.67", "300.00"), ("3.60", None), ("NA", None), ("", None)]
+)
+def test_net_assets_are_kept_where_the_price_over_them_makes_their_ratio(
+    ratio: str, value: str | None
+) -> None:
+    def beside(row: Sequence[str | None], book: str | None) -> tuple[str | None, ...]:
+        return (row[0], book, *row[2:])
+
+    peer = read(
+        (beside(HEADINGS, "P/B"), beside(ISSUER, "NA"), beside(BEGIN, None), beside(FIRST, ratio))
+    ).peers[0]
+    assert (peer.price, peer.ratio, peer.net_assets) == ("1,100.00", "22.00", value)

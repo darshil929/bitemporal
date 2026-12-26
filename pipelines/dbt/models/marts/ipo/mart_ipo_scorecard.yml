@@ -13,12 +13,14 @@ models:
         data_tests: [not_null]
       - name: component
         data_type: text
-        description: What is scored. proceeds is where the money raised goes.
+        description: >
+          What is scored. proceeds is where the money raised goes, and valuation the price against
+          the listed companies the offer document names, which the company and its bankers chose.
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [proceeds]
+                values: [proceeds, valuation]
       - name: definition_version
         data_type: integer
         description: Raised with any change to how the component is worked out.
@@ -34,7 +36,9 @@ models:
         data_type: text
         description: >
           Why there is no score: no_offer_document, none having been read, the source of them
-          holding those of the main board alone; offer_not_read; or price_not_announced.
+          holding those of the main board alone; price_not_announced; offer_not_read, for proceeds;
+          and for valuation draft_alone, company_made_a_loss, net_assets_below_zero, figures_not_read, no_listed_peers where the
+          document states that there are none, peers_not_read, or fewer_than_three_peers.
       - name: summary
         data_type: text
         description: The evidence in one sentence. Absent where there is no score.

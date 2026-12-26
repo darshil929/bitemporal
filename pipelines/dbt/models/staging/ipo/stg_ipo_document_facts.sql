@@ -3,6 +3,12 @@
 with numbered as (
     select
         *,
+        -- A loss is printed between brackets, or with a sign.
+        case
+            when value ~ '^-?[0-9][0-9,]*(\.[0-9]+)?$' then replace(value, ',', '')::numeric
+            when value ~ '^\([0-9][0-9,]*(\.[0-9]+)?\)$'
+                then -translate(value, '(),', '')::numeric
+        end as number,
         -- A rule's readers are numbered. Any other name is no version of one.
         case when reader_version ~ '^[0-9]+$' then reader_version::integer end as reader_number
     from {{ source('public_issues', 'ipo_document_fact') }}
@@ -26,8 +32,13 @@ select
     quote,
     as_of_date,
     read_at,
-    case
-        when value ~ '^[0-9][0-9,]*(\.[0-9]+)?$' then replace(value, ',', '')::numeric
-    end as number
+    number,
+    number * case unit
+        when '₹' then 1
+        when '₹ million' then 1000000
+        when '₹ crore' then 10000000
+        when '₹ lakh' then 100000
+        when '₹ lac' then 100000
+    end as rupees
 from ranked
 where reader_number = newest_reader

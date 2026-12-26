@@ -43,7 +43,7 @@ unit_tests:
       Oswal Cables cut the shares its holders sell between its draft and its red herring
       prospectus, read again later. Transline has no fresh issue. A prospectus whose offer could
       not be read is not stood in for by the document before it. Of two red herring prospectuses
-      the later stands, and one stated in crore and lakh.
+      the later stands.
     model: int_ipo_offer_parts
     given:
       - input: ref('stg_ipo_documents')
@@ -62,21 +62,21 @@ unit_tests:
       - input: ref('stg_ipo_document_facts')
         format: csv
         rows: |
-          document_id,field,unit,number,page,read_at
-          11,fresh_issue_amount,₹ million,3000,1,2026-12-27 09:00+05:30
-          11,offer_for_sale_shares,equity shares,12736000,2,2026-12-27 09:00+05:30
-          12,fresh_issue_amount,₹ million,3000,1,2026-12-27 09:00+05:30
-          12,offer_for_sale_shares,equity shares,22200000,1,2026-12-27 09:00+05:30
-          13,fresh_issue_shares,,,1,2026-12-18 11:00+05:30
-          13,offer_for_sale_shares,equity shares,16191500,1,2026-12-18 11:00+05:30
-          13,total_shares,equity shares,16191500,1,2026-12-18 11:00+05:30
-          14,fresh_issue_amount,₹ crore,9,1,2026-12-18 11:00+05:30
-          15,basic_eps,₹,1.5,90,2026-12-31 11:00+05:30
-          17,fresh_issue_amount,₹ crore,25,1,2026-12-20 11:00+05:30
-          17,offer_for_sale_amount,₹ crore,2,1,2026-12-20 11:00+05:30
-          18,fresh_issue_amount,₹ crore,99,1,2026-12-18 11:00+05:30
-          19,fresh_issue_amount,₹ lakh,250,1,2026-12-18 11:00+05:30
-          19,offer_for_sale_amount,₹ lac,100,1,2026-12-18 11:00+05:30
+          document_id,field,unit,number,rupees,page,read_at
+          11,fresh_issue_amount,₹ million,3000,3000000000,1,2026-12-27 09:00+05:30
+          11,offer_for_sale_shares,equity shares,12736000,,2,2026-12-27 09:00+05:30
+          12,fresh_issue_amount,₹ million,3000,3000000000,1,2026-12-27 09:00+05:30
+          12,offer_for_sale_shares,equity shares,22200000,,1,2026-12-27 09:00+05:30
+          13,fresh_issue_shares,,,,1,2026-12-18 11:00+05:30
+          13,offer_for_sale_shares,equity shares,16191500,,1,2026-12-18 11:00+05:30
+          13,total_shares,equity shares,16191500,,1,2026-12-18 11:00+05:30
+          14,fresh_issue_amount,₹ crore,9,90000000,1,2026-12-18 11:00+05:30
+          15,basic_eps,₹,1.5,,90,2026-12-31 11:00+05:30
+          17,fresh_issue_amount,₹ crore,25,250000000,1,2026-12-20 11:00+05:30
+          17,offer_for_sale_amount,₹ crore,2,20000000,1,2026-12-20 11:00+05:30
+          18,fresh_issue_amount,₹ crore,99,990000000,1,2026-12-18 11:00+05:30
+          19,fresh_issue_amount,₹ lakh,250,25000000,1,2026-12-18 11:00+05:30
+          19,offer_for_sale_amount,₹ lac,100,10000000,1,2026-12-18 11:00+05:30
     expect:
       format: csv
       rows: |

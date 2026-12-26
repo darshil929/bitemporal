@@ -18,12 +18,20 @@ EARNINGS = (
     ("Weighted Average", "6.49", "6.49", "-"),
 )
 
+SHARES = "Equity Shares outstanding prior to the Offer 89,675,000 Equity Shares of Rs. 2 each"
+NOTE = (
+    "Earnings per share (Rs. in million)",
+    "Profit after taxation 702.77 483.33 354.67",
+    "Number of shares 89,675,000 88,780,155 78,642,687",
+)
+
 
 def price_basis(peers: Table = PEERS) -> bytes:
-    """A page of both tables, the first without a box around it."""
+    """A page of both tables, the first without a box around it, and of what the earnings are of."""
     earnings = b"".join(
         text(words, left, 400 - 12 * at)
         for at, row in enumerate(EARNINGS)
         for left, words in zip((36, 250, 350, 450), row, strict=True)
     )
-    return prose() + ruled(peers, PEER_WIDTHS) + earnings
+    note = b"".join(text(line, 36, 300 - 12 * at) for at, line in enumerate((SHARES, *NOTE)))
+    return prose() + ruled(peers, PEER_WIDTHS) + earnings + note
