@@ -5,7 +5,7 @@ from pypdfium2 import PdfiumError
 
 from fixtures.offer_table import HEADINGS, TITLE, WIDTHS, stated
 from fixtures.pdf import pdf, prose, ruled
-from fixtures.price_basis import price_basis
+from fixtures.price_basis import PEERS, price_basis
 from pipelines import offer_document_reading
 from pipelines.offer_document_reading import read_apart, read_offer
 from pipelines.sources.errors import SchemaDrift
@@ -99,7 +99,30 @@ def test_the_price_basis_is_read_beside_the_offer() -> None:
         "offer_for_sale_shares",
         "basic_eps",
         "peer_price",
+        "shares_before_offer",
+        "profit",
     }
+
+
+def test_the_net_assets_of_a_lender_are_read_and_of_no_other_company() -> None:
+    page = prose("NAV per share As at March 31, 2026 58.82"), prose("NAV per share 58.82")
+    lending = prose("Gross NPA and CRAR of our Company")
+
+    for document, fields in (
+        (pdf(price_basis(), *page, lending), {"business", "net_asset_value"}),
+        (pdf(price_basis(), *page), set()),
+    ):
+        read = {value.field for value in read_offer(document).values}
+        assert read & {"business", "net_asset_value"} == fields
+
+
+def test_a_comparison_short_of_a_company_says_so() -> None:
+    contradicting = (*PEERS, ("Third Limited", "10.00", "99.00", "5.00", "5.00"))
+    values = read_offer(pdf(price_basis(contradicting))).values
+
+    assert [(each.value, each.quote) for each in values if each.field == "unread_peers"] == [
+        ("1", "Third Limited")
+    ]
 
 
 def test_a_company_without_listed_peers_is_recorded_with_its_words() -> None:

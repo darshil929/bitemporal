@@ -12,6 +12,8 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
+from pdfplumber.page import Page
+
 from pipelines.offer_earnings_reading import DATED, YearEarnings, number_of
 from pipelines.offer_peers_reading import (
     CURRENCY,
@@ -21,7 +23,9 @@ from pipelines.offer_peers_reading import (
     UntrustedPeers,
     makes_ratio,
     number_or_none,
+    read_peers,
 )
+from pipelines.sources.bse.offer_documents import company_key
 
 MARKS = r"[\s*^#@$\u2020\u2021]*"
 CELL = (
@@ -59,6 +63,37 @@ class Places:
     diluted: int
     ratio: int
     price: int | None
+
+
+def read_named_peers(
+    pages: Sequence[Page], texts: Sequence[str], latest: YearEarnings | None
+) -> PeersReading:
+    """The peers of a document from its table as drawn, or from the rows of its words where that is
+    not read whole. Those have to hold every peer of the table, read or refused."""
+    drawn, refusal = None, None
+    try:
+        drawn = read_peers(pages, texts)
+    except UntrustedPeers as error:
+        refusal = error
+    if latest is not None and (drawn is None or drawn.refused):
+        try:
+            rows = read_peer_rows(texts, latest)
+        except UntrustedPeers:
+            rows = None
+        if rows is not None and (drawn is None or _holds(rows.peers, drawn)):
+            return rows
+    if drawn is None:
+        raise refusal or UntrustedPeers("the peers were not read")
+    return drawn
+
+
+def _holds(rows: Sequence[PrintedPeer], drawn: PeersReading) -> bool:
+    """Whether every peer of the table stands among the rows, with the same earnings where they were
+    read."""
+    held = {company_key(peer.name): (peer.basic, peer.diluted) for peer in rows}
+    return all(
+        held.get(company_key(peer.name)) == (peer.basic, peer.diluted) for peer in drawn.peers
+    ) and all(company_key(name) in held for name, _ in drawn.refused)
 
 
 def read_peer_rows(texts: Sequence[str], latest: YearEarnings) -> PeersReading:

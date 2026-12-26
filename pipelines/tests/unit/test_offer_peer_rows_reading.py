@@ -1,11 +1,15 @@
 """Peers in rows that are not drawn are read where the company's own row proves their cells."""
 
+import io
 from datetime import date
 
+import pdfplumber
 import pytest
 
+from fixtures.pdf import Table, pdf, prose, ruled
+from fixtures.price_basis import PEER_WIDTHS, PEERS
 from pipelines.offer_earnings_reading import YearEarnings
-from pipelines.offer_peer_rows_reading import read_peer_rows
+from pipelines.offer_peer_rows_reading import read_named_peers, read_peer_rows
 from pipelines.offer_peers_reading import PeersReading, UntrustedPeers
 
 LATEST = YearEarnings(
@@ -171,3 +175,53 @@ def test_of_two_comparisons_the_one_with_the_earnings_known_is_read() -> None:
 def test_rows_that_are_not_proved_or_not_whole_are_refused(texts: list[str], why: str) -> None:
     with pytest.raises(UntrustedPeers, match=why):
         read(*texts)
+
+
+ROWS = (
+    "Name of the company Closing price P/E ratio Basic EPS Diluted EPS Our Company NA NA 7.84 7.80 "
+    "Listed peers Nelco Limited 717.50 494.83 1.45 1.45 "
+    "Allied Digital Services Ltd 102.56 16.41 6.30 6.25 Third Limited 51.17 14.98 3.63 3.35 "
+)
+APART = ("Third Limited", "51.17", "14.98", "3.63", "3.35")
+
+
+def named(table: Table, latest: YearEarnings | None = LATEST, words: str = ROWS) -> PeersReading:
+    with pdfplumber.open(io.BytesIO(pdf(prose() + ruled(table, PEER_WIDTHS)))) as opened:
+        return read_named_peers(opened.pages, [words], latest)
+
+
+def test_a_table_read_whole_is_not_searched_for_rows() -> None:
+    assert names(named(PEERS)) == ["Nelco Limited", "Allied Digital Services Ltd"]
+
+
+def test_a_table_short_of_a_peer_is_read_from_its_rows() -> None:
+    reading = named((*PEERS, APART))
+
+    assert (len(reading.peers), reading.refused) == (3, [])
+
+
+@pytest.mark.parametrize(
+    ("latest", "words"),
+    [(None, ROWS), (LATEST, ROWS.replace("1.45", "1.46").replace("494.83", "491.44"))],
+    ids=["no earnings known", "another figure"],
+)
+def test_a_table_short_of_a_peer_stands_where_its_rows_do_not_hold_it(
+    latest: YearEarnings | None, words: str
+) -> None:
+    reading = named((*PEERS, APART), latest, words)
+
+    assert (len(reading.peers), [name for name, _ in reading.refused]) == (2, ["Third Limited"])
+
+
+def test_a_peer_the_table_refuses_is_not_lost_with_its_row() -> None:
+    """The row of the words ends before one whose cells are not read there either."""
+    unread = ("Third Limited", "51.17", "Loss", "3.63", "3.35")
+    words = ROWS.replace("Third Limited 51.17 14.98 3.63 3.35 ", "Third Limited and others")
+
+    reading = named((*PEERS, unread), words=words)
+    assert [name for name, _ in reading.refused] == ["Third Limited"]
+
+
+def test_the_reason_a_table_is_refused_is_kept() -> None:
+    with pytest.raises(UntrustedPeers, match="the headings of the peers' table are not known"):
+        named(((None, None),), words="Name of the company Peers P/E Basic EPS")
