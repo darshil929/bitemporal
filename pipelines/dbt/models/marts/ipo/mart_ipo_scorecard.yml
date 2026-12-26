@@ -1,0 +1,53 @@
+version: 2
+
+models:
+  - name: mart_ipo_scorecard
+    description: >
+      The component scores of each public issue, one row per issue and component. Each stands
+      alone: they are never added, averaged or ranked into one, no list is sorted by one, and
+      those of the two boards are never compared. A score is evidence and no advice.
+    columns:
+      - name: issue_id
+        data_type: bigint
+        description: The issue.
+        data_tests: [not_null]
+      - name: component
+        data_type: text
+        description: What is scored. proceeds is where the money raised goes.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [proceeds]
+      - name: definition_version
+        data_type: integer
+        description: Raised with any change to how the component is worked out.
+      - name: model
+        data_type: text
+        description: mainboard or sme, the board the score belongs to.
+      - name: score
+        data_type: integer
+        description: >
+          0 to 100, a higher one reading more favourably for an applicant on this component alone.
+          Absent where any input is.
+      - name: not_scored_reason
+        data_type: text
+        description: >
+          Why there is no score: no_offer_document, none having been read, the source of them
+          holding those of the main board alone; offer_not_read; or price_not_announced.
+      - name: summary
+        data_type: text
+        description: The evidence in one sentence. Absent where there is no score.
+      - name: definition
+        data_type: text
+        description: How the component is worked out.
+      - name: weight
+        data_type: numeric(3, 2)
+        description: The weight the component would carry, used in no figure.
+      - name: weight_status
+        data_type: text
+        description: provisional until a backtest has fitted the weight.
+      - name: as_of_timestamp
+        data_type: timestamp with time zone
+        description: When the latest of its inputs was read.
+        data_tests: [not_null]
