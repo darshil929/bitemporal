@@ -1,0 +1,93 @@
+version: 2
+
+models:
+  - name: int_ipo_offer_parts
+    description: >
+      The two parts of each issue's offer, as its latest offer document states them: what the
+      company raises by a fresh issue, and what its holders sell.
+    columns:
+      - name: issue_id
+        description: The issue.
+        data_tests: [not_null]
+      - name: part
+        description: fresh_issue or offer_for_sale.
+        data_tests: [not_null]
+      - name: document_id
+        description: >
+          The latest offer document stored, whether its offer could be read or not. One the
+          exchange lists that could not be fetched or opened is not stored.
+        data_tests: [not_null]
+      - name: document_kind
+        description: drhp, rhp or prospectus, the last standing before the others.
+      - name: published_at
+        description: When the exchange published it.
+      - name: read_at
+        description: When the part was read, or the document where it was not.
+      - name: source_id
+        description: Where it was published.
+      - name: page
+        description: The page the part stands on.
+      - name: quote
+        description: The words it stands in.
+      - name: is_stated
+        description: Whether the part was read from the document.
+        data_tests: [not_null]
+      - name: shares
+        description: Its shares. 0 where the document says the offer has no such part.
+      - name: rupees
+        description: Its amount in rupees. 0 where the document says the offer has no such part.
+
+unit_tests:
+  - name: an_offer_is_read_from_the_latest_document_alone
+    description: >
+      Oswal Cables cut the shares its holders sell between its draft and its red herring
+      prospectus, read again later. Transline has no fresh issue. A prospectus whose offer could
+      not be read is not stood in for by the document before it. Of two red herring prospectuses
+      the later stands, and one stated in crore and lakh.
+    model: int_ipo_offer_parts
+    given:
+      - input: ref('stg_ipo_documents')
+        format: csv
+        rows: |
+          document_id,issue_id,kind,published_at,observed_at
+          11,1,rhp,2026-06-01 10:00+05:30,2026-12-18 11:00+05:30
+          12,1,drhp,2026-12-18 10:00+05:30,2026-12-18 11:00+05:30
+          13,2,rhp,2026-12-18 10:00+05:30,2026-12-18 11:00+05:30
+          14,3,rhp,2026-12-18 10:00+05:30,2026-12-18 11:00+05:30
+          15,3,prospectus,2026-12-17 10:00+05:30,2026-12-31 11:00+05:30
+          16,3,basis_of_allotment,2027-01-02 10:00+05:30,2027-01-02 11:00+05:30
+          18,4,rhp,2026-12-18 10:00+05:30,2026-12-18 11:00+05:30
+          17,4,rhp,2026-12-20 10:00+05:30,2026-12-20 11:00+05:30
+          19,5,rhp,2026-12-18 10:00+05:30,2026-12-18 11:00+05:30
+      - input: ref('stg_ipo_document_facts')
+        format: csv
+        rows: |
+          document_id,field,unit,number,page,read_at
+          11,fresh_issue_amount,₹ million,3000,1,2026-12-27 09:00+05:30
+          11,offer_for_sale_shares,equity shares,12736000,2,2026-12-27 09:00+05:30
+          12,fresh_issue_amount,₹ million,3000,1,2026-12-27 09:00+05:30
+          12,offer_for_sale_shares,equity shares,22200000,1,2026-12-27 09:00+05:30
+          13,fresh_issue_shares,,,1,2026-12-18 11:00+05:30
+          13,offer_for_sale_shares,equity shares,16191500,1,2026-12-18 11:00+05:30
+          13,total_shares,equity shares,16191500,1,2026-12-18 11:00+05:30
+          14,fresh_issue_amount,₹ crore,9,1,2026-12-18 11:00+05:30
+          15,basic_eps,₹,1.5,90,2026-12-31 11:00+05:30
+          17,fresh_issue_amount,₹ crore,25,1,2026-12-20 11:00+05:30
+          17,offer_for_sale_amount,₹ crore,2,1,2026-12-20 11:00+05:30
+          18,fresh_issue_amount,₹ crore,99,1,2026-12-18 11:00+05:30
+          19,fresh_issue_amount,₹ lakh,250,1,2026-12-18 11:00+05:30
+          19,offer_for_sale_amount,₹ lac,100,1,2026-12-18 11:00+05:30
+    expect:
+      format: csv
+      rows: |
+        issue_id,part,document_id,is_stated,page,shares,rupees,read_at
+        1,fresh_issue,11,true,1,,3000000000,2026-12-27 09:00+05:30
+        1,offer_for_sale,11,true,2,12736000,,2026-12-27 09:00+05:30
+        2,fresh_issue,13,true,1,0,0,2026-12-18 11:00+05:30
+        2,offer_for_sale,13,true,1,16191500,,2026-12-18 11:00+05:30
+        3,fresh_issue,15,false,,,,2026-12-31 11:00+05:30
+        3,offer_for_sale,15,false,,,,2026-12-31 11:00+05:30
+        4,fresh_issue,17,true,1,,250000000,2026-12-20 11:00+05:30
+        4,offer_for_sale,17,true,1,,20000000,2026-12-20 11:00+05:30
+        5,fresh_issue,19,true,1,,25000000,2026-12-18 11:00+05:30
+        5,offer_for_sale,19,true,1,,10000000,2026-12-18 11:00+05:30

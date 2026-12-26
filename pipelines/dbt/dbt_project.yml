@@ -26,6 +26,8 @@ models:
         +tags: [ipo]
     intermediate:
       +materialized: view
+      ipo:
+        +tags: [ipo]
     marts:
       +materialized: view
       +contract:
@@ -42,6 +44,9 @@ data_tests:
     ipo:
       +severity: warn
     staging:
+      ipo:
+        +severity: warn
+    intermediate:
       ipo:
         +severity: warn
     marts:

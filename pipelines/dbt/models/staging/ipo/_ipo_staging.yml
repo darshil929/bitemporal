@@ -158,6 +158,74 @@ models:
       - name: outcome
         description: stored, unchanged where no book had moved, failed or missed.
 
+  - name: stg_ipo_documents
+    description: Each offer document published by the as-of date.
+    columns:
+      - name: document_id
+        description: The document.
+        data_tests: [not_null, unique]
+      - name: issue_id
+        description: The issue it offers.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_ipo_issues')
+                field: issue_id
+      - name: kind
+        description: >
+          drhp is the draft, rhp the red herring prospectus with no price, prospectus the final
+          one, and basis_of_allotment the notice of who was allotted shares.
+        data_tests: [not_null]
+      - name: published_at
+        description: When the exchange published it.
+      - name: observed_at
+        description: When it was read.
+      - name: as_of_date
+        description: The day it was published.
+        data_tests: [not_null]
+      - name: source_id
+        description: Where it was published.
+      - name: pages
+        description: Its pages.
+      - name: is_readable
+        description: Whether its pages hold text. A scanned one states nothing.
+
+  - name: stg_ipo_document_facts
+    description: >
+      The values rules read from each document, of the newest reader that kept any. A reader that
+      kept nothing of a document leaves no trace, and the values of the one before it stand.
+    columns:
+      - name: document_id
+        description: The document.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_ipo_documents')
+                field: document_id
+      - name: field
+        description: What the value is.
+        data_tests: [not_null]
+      - name: item
+        description: What a field with several values is of, such as a year or a peer.
+      - name: value
+        description: The value as printed.
+        data_tests: [not_null]
+      - name: unit
+        description: Its unit as printed. Absent for a part of the offer stated not to be there.
+      - name: page
+        description: The page it stands on.
+        data_tests: [not_null]
+      - name: quote
+        description: The words it stands in.
+      - name: as_of_date
+        description: The day it became known.
+      - name: read_at
+        description: When it was read.
+      - name: number
+        description: The value as a number, where it is one.
+
 unit_tests:
   - name: terms_read_later_are_not_known_before
     description: The last day of bidding as it stood on 21 Dec, before it was moved.
@@ -176,3 +244,36 @@ unit_tests:
     expect:
       rows:
         - {issue_id: 1, closes_on: "2026-12-22"}
+
+  - name: a_document_s_values_are_those_of_its_newest_rule_reader
+    description: >
+      Reader 10 follows reader 2 and refused the shares sold, which are not taken from it. A model's
+      reading and one made after the as-of date are left out. Digits group by lakhs or thousands.
+    model: stg_ipo_document_facts
+    overrides:
+      vars: {as_of_date: "2026-12-21"}
+    given:
+      - input: source('public_issues', 'ipo_document_fact')
+        rows:
+          - {document_id: 1, field: fresh_issue_shares, reader_version: "2", value: "1,000",
+             read_by: rule, as_of_date: "2026-12-18"}
+          - {document_id: 1, field: offer_for_sale_shares, reader_version: "2", value: "2,000",
+             read_by: rule, as_of_date: "2026-12-18"}
+          - {document_id: 1, field: fresh_issue_shares, reader_version: "10",
+             value: "2,12,00,000", read_by: rule, as_of_date: "2026-12-18"}
+          - {document_id: 1, field: basic_eps, reader_version: "10", value: "(3.09)",
+             read_by: rule, as_of_date: "2026-12-18"}
+          - {document_id: 1, field: risk, reader_version: "99", value: "7",
+             read_by: model, as_of_date: "2026-12-18"}
+          - {document_id: 1, field: fresh_issue_shares, reader_version: "11", value: "9",
+             read_by: rule, as_of_date: "2026-12-22"}
+          - {document_id: 2, field: fresh_issue_amount, reader_version: "2", value: "4,250.00",
+             read_by: rule, as_of_date: "2026-12-18"}
+          - {document_id: 2, field: offer_for_sale_shares, reader_version: "2",
+             value: "Not applicable", read_by: rule, as_of_date: "2026-12-18"}
+    expect:
+      rows:
+        - {document_id: 1, field: fresh_issue_shares, number: "21200000"}
+        - {document_id: 1, field: basic_eps, number: null}
+        - {document_id: 2, field: fresh_issue_amount, number: "4250.00"}
+        - {document_id: 2, field: offer_for_sale_shares, number: null}

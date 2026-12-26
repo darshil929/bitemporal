@@ -1,6 +1,8 @@
 """Public issues written from the exchange's recorded answers, for the models that read them."""
 
+from collections.abc import Mapping
 from datetime import date, datetime
+from hashlib import sha256
 from pathlib import Path
 
 import psycopg
@@ -58,3 +60,27 @@ def add_recorded_books(connection: psycopg.Connection, issue_id: int, number: st
         kind = "sme" if board == "sme" else endpoint.book
         book = parse_book((folder / f"{number}_{kind}.json").read_bytes(), endpoint)
         store_book(connection, issue_id, book, book.exchange_as_of)
+
+
+def add_offer_document(
+    connection: psycopg.Connection,
+    issue_id: int,
+    kind: str,
+    values: Mapping[str, tuple[str, str | None]],
+) -> None:
+    """Store an offer document with the values and units read from it."""
+    row = connection.execute(
+        "insert into ipo_document (issue_id, kind, published_at, observed_at, as_of_date,"
+        " source_id, sha256, pages, is_readable)"
+        " values (%s, %s, %s, %s, %s, 'bse_offer_documents', %s, 500, true)"
+        " returning document_id",
+        (issue_id, kind, READ_AT, READ_AT, READ_AT.date(), sha256(kind.encode()).hexdigest()),
+    ).fetchone()
+    assert row is not None
+    for field, (value, unit) in values.items():
+        connection.execute(
+            "insert into ipo_document_fact (document_id, field, reader_version, value, unit, page,"
+            " quote, read_by, as_of_date, read_at) values (%s, %s, '2', %s, %s, 1, %s, 'rule', %s,"
+            " %s)",
+            (row[0], field, value, unit, value, READ_AT.date(), READ_AT),
+        )

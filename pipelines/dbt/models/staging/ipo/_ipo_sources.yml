@@ -21,3 +21,9 @@ sources:
           book was read and had moved.
       - name: ipo_capture_run
         description: What came of each time an issue's books were due to be read.
+      - name: ipo_document
+        description: Each offer document of an issue, held once.
+      - name: ipo_document_fact
+        description: >
+          The values read from a document with the page and the words each stands in, beside those
+          of every earlier reader of it.
