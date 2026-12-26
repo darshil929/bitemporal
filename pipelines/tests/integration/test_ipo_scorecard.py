@@ -1,5 +1,6 @@
 """Where the money of an issue goes, scored from what real offer documents print."""
 
+from decimal import Decimal
 from typing import Any
 
 import psycopg
@@ -15,6 +16,7 @@ from fixtures.public_issues import (
 
 SHARES = "equity shares"
 MILLION = "₹ million"
+CRORE = 10_000_000
 
 
 def read(connection: psycopg.Connection, query: str, issue_id: int) -> list[tuple[Any, ...]]:
@@ -123,11 +125,72 @@ def test_the_score_is_the_company_s_part_of_the_money(
     assert scored(issue_models, issue) == (score, None, summary)
 
 
+def test_a_score_opens_to_each_input_with_its_page_and_words(
+    issue_models: psycopg.Connection,
+) -> None:
+    issue = add_recorded_issue(issue_models, ATOMBERG)
+    printed = {
+        "fresh_issue_amount": ("4,250.00", MILLION),
+        "offer_for_sale_shares": ("71,225,656", SHARES),
+    }
+    add_offer_document(issue_models, issue, "rhp", printed)
+
+    assert read(
+        issue_models,
+        "select input, value, unit, source_id, document_kind, document_page, quote"
+        " from mart_ipo_scorecard_evidence where issue_id = %s order by input",
+        issue,
+    ) == [
+        (
+            "fresh_issue",
+            Decimal(425 * CRORE),
+            "rupees",
+            "bse_offer_documents",
+            "rhp",
+            1,
+            "4,250.00",
+        ),
+        (
+            "offer_for_sale",
+            Decimal(71_225_656),
+            "shares",
+            "bse_offer_documents",
+            "rhp",
+            1,
+            "71,225,656",
+        ),
+        ("price", Decimal(127), "rupees_per_share", "bse_public_issues", None, None, None),
+    ]
+
+
+def test_the_evidence_shows_the_measure_the_score_was_worked_out_in(
+    issue_models: psycopg.Connection,
+) -> None:
+    issue = add_recorded_issue(issue_models, ANJALI)
+    printed = {
+        "fresh_issue_amount": ("9,250.00", MILLION),
+        "fresh_issue_shares": ("30,000", SHARES),
+        "offer_for_sale_shares": ("10,000", SHARES),
+    }
+    add_offer_document(issue_models, issue, "rhp", printed)
+
+    assert scored(issue_models, issue)[0] == 75
+    assert read(
+        issue_models,
+        "select input, value, unit from mart_ipo_scorecard_evidence where issue_id = %s"
+        " order by input",
+        issue,
+    ) == [
+        ("fresh_issue", Decimal(30_000), "shares"),
+        ("offer_for_sale", Decimal(10_000), "shares"),
+    ]
+
+
 @pytest.mark.parametrize(
-    ("printed", "has_price", "reason"),
+    ("printed", "has_price", "reason", "missing"),
     [
-        (None, True, "no_offer_document"),
-        ({"basic_eps": ("3.09", "₹")}, True, "offer_not_read"),
+        (None, True, "no_offer_document", ["fresh_issue", "offer_for_sale"]),
+        ({"basic_eps": ("3.09", "₹")}, True, "offer_not_read", ["fresh_issue", "offer_for_sale"]),
         (
             {
                 "fresh_issue_amount": ("4,250.00", MILLION),
@@ -135,14 +198,16 @@ def test_the_score_is_the_company_s_part_of_the_money(
             },
             False,
             "price_not_announced",
+            ["price"],
         ),
     ],
 )
-def test_an_input_missing_leaves_the_issue_not_scored(
+def test_an_input_missing_leaves_the_issue_not_scored_and_is_named(
     issue_models: psycopg.Connection,
     printed: dict[str, tuple[str, str | None]] | None,
     has_price: bool,
     reason: str,
+    missing: list[str],
 ) -> None:
     issue = add_recorded_issue(issue_models, ATOMBERG)
     if not has_price:
@@ -154,3 +219,9 @@ def test_an_input_missing_leaves_the_issue_not_scored(
         add_offer_document(issue_models, issue, "rhp", printed)
 
     assert scored(issue_models, issue) == (None, reason, None)
+    assert read(
+        issue_models,
+        "select input, missing_reason from mart_ipo_scorecard_evidence"
+        " where issue_id = %s and value is null order by input",
+        issue,
+    ) == [(name, reason) for name in missing]
