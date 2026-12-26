@@ -1,9 +1,18 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { HistoryLoad } from "@/app/(signed-out)/setup/HistoryLoad";
 import { QueryProvider } from "@/components/layout/QueryProvider";
 import type { DataStatus } from "@/lib/data-status";
+import { BROWSER_CAN_CLOSE } from "@/lib/history-load";
+import { createQueryClient } from "@/lib/query";
 import type { FlowRequest } from "@/lib/sync-requests";
 
 // The client takes fetch and Request when created, so both are replaced before it loads.
@@ -235,7 +244,7 @@ const RUNNING_STATUS = (request_id: number | null): DataStatus => ({
   },
 });
 
-test("a history load started elsewhere has no request to open", async () => {
+test("a history load started elsewhere shows as it goes, with no Start", async () => {
   answering({
     "GET /data/status": [200, RUNNING_STATUS(null)],
     "GET /data/bootstrap/estimate": [200, ESTIMATE],
@@ -243,14 +252,100 @@ test("a history load started elsewhere has no request to open", async () => {
   showHistoryLoad();
 
   expect(
-    await screen.findByRole("heading", { name: "Load the history" }),
+    await screen.findByText("Started from the command line 5 Dec 2026, 23:41."),
   ).toBeTruthy();
-  await screen.findByText("Recent years");
+  expect(screen.getByRole("listitem").textContent).toBe("Prices");
+  expect(screen.queryByRole("button", { name: "Start loading" })).toBeNull();
   expect(
     fetchMock.mock.calls.some(([request]) =>
       request?.url.includes("/data/requests/"),
     ),
   ).toBe(false);
+});
+
+test.each([
+  [null, "button", "Back to the estimate"],
+  ["2026-12-04", "link", "Open Bitemporal"],
+])(
+  "a history load started elsewhere that ended with figures for %s leads on",
+  async (published_day, role, name) => {
+    const load = (running: DataStatus["running"]): void =>
+      answering({
+        "GET /data/status": [200, { ...EMPTY, published_day, running }],
+        "GET /data/bootstrap/estimate": [200, ESTIMATE],
+        "GET /data/runs": [
+          200,
+          { runs: [], days_never_asked: [], published_instruments: 0 },
+        ],
+      });
+    load(RUNNING_STATUS(null).running);
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <HistoryLoad />
+      </QueryClientProvider>,
+    );
+    await screen.findByText(BROWSER_CAN_CLOSE);
+
+    load(null);
+    await client.invalidateQueries();
+
+    const next = await screen.findByRole(role, { name });
+    expect(screen.queryByText(BROWSER_CAN_CLOSE)).toBeNull();
+    if (role === "button") {
+      fireEvent.click(next);
+      expect(
+        await screen.findByRole("button", { name: "Start loading" }),
+      ).toBeTruthy();
+    }
+  },
+);
+
+test("going back to the estimate reads it again and drops the refusal", async () => {
+  const refused = {
+    reason: "flow_running",
+    flow: "bootstrap",
+    started_at: "2026-12-05T18:11:30+00:00",
+  };
+  const answers = (running: DataStatus["running"]): Routes => ({
+    "GET /data/status": [200, { ...EMPTY, running }],
+    "GET /data/bootstrap/estimate": [200, ESTIMATE],
+    "GET /data/runs": [
+      200,
+      { runs: [], days_never_asked: [], published_instruments: 0 },
+    ],
+    "POST /data/bootstrap": [409, { detail: refused }],
+  });
+  answering(answers(null));
+  const client = createQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <HistoryLoad />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Recent years");
+  answering(answers(RUNNING_STATUS(null).running));
+  fireEvent.click(screen.getByRole("button", { name: "Start loading" }));
+  await screen.findByText(BROWSER_CAN_CLOSE);
+  answering(answers(null));
+  const status = { queryKey: ["get", "/data/status"] };
+  await client.invalidateQueries(status);
+  const back = await screen.findByRole("button", {
+    name: "Back to the estimate",
+  });
+  fetchMock.mockClear();
+
+  fireEvent.click(back);
+
+  await screen.findByRole("button", { name: "Start loading" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.some(([request]) =>
+        request?.url.endsWith("/data/bootstrap/estimate"),
+      ),
+    ).toBe(true),
+  );
 });
 
 const YEARS = {
