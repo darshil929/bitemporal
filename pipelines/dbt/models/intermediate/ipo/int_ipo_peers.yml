@@ -1,0 +1,174 @@
+version: 2
+
+models:
+  - name: int_ipo_peers
+    description: >
+      Each listed company an issue's latest offer document names as a peer, with its last close
+      before bidding opens over what one of its shares earns, or holds where the issue is a
+      lender's or an insurer's. The company and its bankers chose them.
+    columns:
+      - name: issue_id
+        description: The issue.
+        data_tests: [not_null]
+      - name: document_id
+        description: The document that names it.
+      - name: document_kind
+        description: drhp, rhp or prospectus.
+      - name: source_id
+        description: Where the document was published.
+      - name: page
+        description: The page it stands on.
+      - name: quote
+        description: Its row as printed.
+      - name: read_at
+        description: When the row was read.
+      - name: company_name
+        description: The company as the document names it.
+        data_tests: [not_null]
+      - name: isin
+        description: >
+          The one company of that name whose shares traded before bidding opened. Absent where
+          none or several did.
+      - name: is_by_net_assets
+        description: Whether its price is compared by its net assets, and not by its earnings.
+      - name: per_share
+        description: The diluted earnings of a share, or its net assets, in rupees.
+      - name: trade_date
+        description: The last complete day it traded in the 20 before bidding opens.
+      - name: venue
+        description: Where it closed, NSE where it traded at both.
+      - name: close
+        description: Its close that day, as traded.
+      - name: close_as_of_date
+        description: The day that close became known.
+      - name: ratio
+        description: The close over the figure of a share. Absent where that is not above zero.
+      - name: left_out_reason
+        description: >
+          Why it is not compared: company_not_found; named_twice; no_recent_close;
+          capital_changed since the last financial year of the issue, by a split, a bonus, a rights
+          issue, a demerger or another action but a buyback, or by a change of ISIN;
+          figure_not_read; made_a_loss; or above_100_times_earnings.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - company_not_found
+                  - named_twice
+                  - no_recent_close
+                  - capital_changed
+                  - figure_not_read
+                  - made_a_loss
+                  - above_100_times_earnings
+
+unit_tests:
+  - name: a_peer_that_says_nothing_of_a_price_is_left_out
+    description: >
+      Of First a buyback, a demerger withdrawn and a bonus of a later day are not counted. Second
+      barely earns, Third made a loss, no company is Fourth, and Fifth has no close. Sixth was split
+      under the ISIN before its own, and Seventh gave a bonus in the year of the earnings. Ninth is
+      First again, Tenth parted with a business, and Twelfth changed its ISIN with no action known.
+    model: int_ipo_peers
+    given:
+      - input: ref('int_ipo_offer_parts')
+        format: csv
+        rows: |
+          issue_id,document_id,document_kind,source_id,part
+          1,11,rhp,s,fresh_issue
+          1,11,rhp,s,offer_for_sale
+      - input: ref('stg_ipo_document_facts')
+        format: csv
+        rows: |
+          document_id,field,item,number,page
+          11,basic_eps,2026-03-31,1,9
+          11,basic_eps,2025-03-31,1,9
+          11,peer_diluted_eps,First Limited,10,9
+          11,peer_basic_eps,First Limited,99,9
+          11,peer_diluted_eps,Second Limited,1,9
+          11,peer_diluted_eps,Third Limited,-2,9
+          11,peer_diluted_eps,Fourth Limited,1,9
+          11,peer_diluted_eps,Fifth Limited,1,9
+          11,peer_diluted_eps,Sixth Limited,1,9
+          11,peer_diluted_eps,Seventh Limited,5,9
+          11,peer_diluted_eps,Ninth Limited,10,9
+          11,peer_diluted_eps,Tenth Limited,10,9
+          11,peer_diluted_eps,Twelfth Limited,10,9
+          12,peer_diluted_eps,Another Limited,1,9
+      - input: ref('int_ipo_peer_closes')
+        format: csv
+        rows: |
+          issue_id,company_name,isin,trade_date,venue,close
+          1,First Limited,INE001A01011,2026-12-23,NSE,200
+          1,Second Limited,INE002A01011,2026-12-23,NSE,100.5
+          1,Third Limited,INE003A01011,2026-12-23,NSE,100
+          1,Fifth Limited,INE005A01011,,,
+          1,Sixth Limited,INE006A01029,2026-12-23,NSE,100
+          1,Seventh Limited,INE007A01011,2026-12-08,NSE,500
+          1,Ninth Limited,INE001A01011,2026-12-23,NSE,200
+          1,Tenth Limited,INE010A01011,2026-12-23,NSE,100
+          1,Twelfth Limited,INE012A01029,2026-12-23,NSE,100
+          2,First Limited,INE001A01011,2026-12-23,NSE,200
+      - input: source('market', 'instrument_succession')
+        format: csv
+        rows: |
+          predecessor_isin,successor_isin,changed_on
+          INE006A01011,INE006A01029,2026-11-01
+          INE012A01011,INE012A01029,2026-10-19
+      - input: source('market', 'corporate_action')
+        format: csv
+        rows: |
+          isin,action_type,ex_date,as_of_date,purpose,is_withdrawn,source_id,qualifier
+          INE001A01011,dividend,2026-11-01,2026-10-20,,false,s,ordinary
+          INE001A01011,bonus,2026-12-28,2026-12-20,,false,s,ordinary
+          INE001A01011,unhandled,2026-11-02,2026-10-20,Buy Back of Shares,false,s,ordinary
+          INE001A01011,unhandled,2026-11-03,2026-10-20,Demerger,false,s,ordinary
+          INE001A01011,unhandled,2026-11-03,2026-10-21,Demerger,true,s,ordinary
+          INE006A01011,split,2026-11-01,2026-10-20,,false,s,ordinary
+          INE007A01011,bonus,2026-03-31,2026-03-20,,false,s,ordinary
+          INE010A01011,unhandled,2026-04-30,2026-04-20,Spin Off,false,s,ordinary
+    expect:
+      format: csv
+      rows: |
+        issue_id,company_name,isin,trade_date,venue,close,ratio,left_out_reason
+        1,First Limited,INE001A01011,2026-12-23,NSE,200,20.0000,
+        1,Second Limited,INE002A01011,2026-12-23,NSE,100.5,100.5000,above_100_times_earnings
+        1,Third Limited,INE003A01011,2026-12-23,NSE,100,,made_a_loss
+        1,Fourth Limited,,,,,,company_not_found
+        1,Fifth Limited,INE005A01011,,,,,no_recent_close
+        1,Sixth Limited,INE006A01029,2026-12-23,NSE,100,100.0000,capital_changed
+        1,Seventh Limited,INE007A01011,2026-12-08,NSE,500,100.0000,
+        1,Ninth Limited,INE001A01011,2026-12-23,NSE,200,20.0000,named_twice
+        1,Tenth Limited,INE010A01011,2026-12-23,NSE,100,10.0000,capital_changed
+        1,Twelfth Limited,INE012A01029,2026-12-23,NSE,100,10.0000,capital_changed
+
+  - name: the_peers_of_a_lender_are_compared_by_their_net_assets
+    description: No line is drawn above 100 times them, and one whose net assets were not read is left out.
+    model: int_ipo_peers
+    given:
+      - input: ref('int_ipo_offer_parts')
+        rows:
+          - {issue_id: 1, document_id: 11, part: fresh_issue}
+      - input: ref('stg_ipo_document_facts')
+        format: csv
+        rows: |
+          document_id,field,item,number
+          11,business,,
+          11,peer_diluted_eps,First Limited,10
+          11,peer_net_asset_value,First Limited,0.5
+          11,peer_diluted_eps,Second Limited,10
+      - input: ref('int_ipo_peer_closes')
+        format: csv
+        rows: |
+          issue_id,company_name,isin,trade_date,close
+          1,First Limited,INE001A01011,2026-12-23,100
+          1,Second Limited,INE002A01011,2026-12-23,100
+      - input: source('market', 'instrument_succession')
+        rows: []
+      - input: source('market', 'corporate_action')
+        rows: []
+    expect:
+      format: csv
+      rows: |
+        company_name,is_by_net_assets,per_share,ratio,left_out_reason
+        First Limited,true,0.5,200.0000,
+        Second Limited,true,,,figure_not_read
