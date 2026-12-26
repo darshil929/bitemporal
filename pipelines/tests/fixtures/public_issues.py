@@ -66,9 +66,10 @@ def add_offer_document(
     connection: psycopg.Connection,
     issue_id: int,
     kind: str,
-    values: Mapping[str, tuple[str, str | None]],
+    values: Mapping[str | tuple[str, str], tuple[str, str | None]],
 ) -> None:
-    """Store an offer document with the values and units read from it."""
+    """Store an offer document with the values and units read from it, by field, or by field and
+    item."""
     row = connection.execute(
         "insert into ipo_document (issue_id, kind, published_at, observed_at, as_of_date,"
         " source_id, sha256, pages, is_readable)"
@@ -77,10 +78,11 @@ def add_offer_document(
         (issue_id, kind, READ_AT, READ_AT, READ_AT.date(), sha256(kind.encode()).hexdigest()),
     ).fetchone()
     assert row is not None
-    for field, (value, unit) in values.items():
+    for named, (value, unit) in values.items():
+        field, item = (named, "") if isinstance(named, str) else named
         connection.execute(
-            "insert into ipo_document_fact (document_id, field, reader_version, value, unit, page,"
-            " quote, read_by, as_of_date, read_at) values (%s, %s, '2', %s, %s, 1, %s, 'rule', %s,"
-            " %s)",
-            (row[0], field, value, unit, value, READ_AT.date(), READ_AT),
+            "insert into ipo_document_fact (document_id, field, item, reader_version, value, unit,"
+            " page, quote, read_by, as_of_date, read_at) values (%s, %s, %s, '2', %s, %s, 1, %s,"
+            " 'rule', %s, %s)",
+            (row[0], field, item, value, unit, value, READ_AT.date(), READ_AT),
         )
