@@ -1,7 +1,7 @@
 """An admin's requests for a sync or the history bootstrap, which the flows pick up from Postgres.
 
-A request is written with an audit event in one transaction. While one request waits or runs no
-other is taken, so two admins asking at once cannot both start a flow.
+A request is written with an audit event in one transaction. While one request waits or runs, or a
+run started outside the application does, no other is taken, so two flows are never asked for at once.
 """
 
 from dataclasses import dataclass
@@ -15,6 +15,7 @@ from api.db.database import Database
 from api.services import data_status
 from api.services.audit import record_admin_action
 from api.services.flow_run_estimates import check_range, first_day
+from api.services.flow_runs_under_way import RunUnderWay, run_under_way
 
 # Held to the end of the transaction, so requests are checked and added one at a time.
 REQUESTS_LOCK = text("select pg_advisory_xact_lock(hashtext('flow_request'))")
@@ -50,6 +51,14 @@ class RequestPending(Exception):
     def __init__(self, request_id: int) -> None:
         super().__init__(request_id)
         self.request_id = request_id
+
+
+class FlowRunning(Exception):
+    """A run started outside the application waits or runs."""
+
+    def __init__(self, run: RunUnderWay) -> None:
+        super().__init__(run.run_id)
+        self.run = run
 
 
 @dataclass(frozen=True)
@@ -94,6 +103,9 @@ async def add_request(
     pending = (await transaction.execute(PENDING)).scalar_one_or_none()
     if pending is not None:
         raise RequestPending(pending)
+    run = await run_under_way(transaction)
+    if run is not None:
+        raise FlowRunning(run)
     request_id = (
         await transaction.execute(
             ADD, {"flow": flow, "first": first, "last": last, "person": admin_id}

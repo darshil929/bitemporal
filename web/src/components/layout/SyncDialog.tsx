@@ -42,6 +42,7 @@ import {
   NOTHING_STARTED,
   RANGE_REFUSALS,
   rangeBounds,
+  refusalFacts,
   refusalSentence,
   requestLine,
   STAGE_LABELS,
@@ -240,13 +241,6 @@ function MemberBody({ status }: Readonly<{ status: DataStatus | null }>) {
   );
 }
 
-function detailOf(error: unknown): Record<string, unknown> {
-  const detail = (error as { detail?: unknown } | null | undefined)?.detail;
-  return typeof detail === "object" && detail !== null
-    ? (detail as Record<string, unknown>)
-    : {};
-}
-
 // A range of days and what a sync over it asks each daily file for and takes, then the request
 // Start writes; a member reads why there is no Start.
 export function SyncDialog({
@@ -265,7 +259,7 @@ export function SyncDialog({
   const [range, setRange] = useState<Range | null>(null);
   const [rangeError, setRangeError] = useState<string>();
   const [isStarting, setIsStarting] = useState(false);
-  const [hasStartFailed, setHasStartFailed] = useState(false);
+  const [startRefusal, setStartRefusal] = useState<string | null>(null);
   const runningId = status?.running?.request_id ?? null;
   // A request waiting or running when the dialog opens stays shown once it ends.
   if (open && isAdmin && requestId === null && runningId !== null) {
@@ -301,13 +295,13 @@ export function SyncDialog({
     setRequestId(null);
     setRange(null);
     setRangeError(undefined);
-    setHasStartFailed(false);
+    setStartRefusal(null);
     onClose();
   }
 
   async function start({ first_day, last_day }: Range) {
     setIsStarting(true);
-    setHasStartFailed(false);
+    setStartRefusal(null);
     const answer = await apiClient
       .POST("/data/sync", { body: { first_day, last_day } })
       .catch(() => null);
@@ -323,13 +317,15 @@ export function SyncDialog({
       queryClient.setQueryData(queryKey, answer.data);
       return setRequestId(answer.data.id);
     }
-    const detail = detailOf(answer?.error);
+    const detail = refusalFacts(answer?.error);
     if (typeof detail.request_id === "number") {
       return setRequestId(detail.request_id);
     }
     const refused = RANGE_REFUSALS[String(detail.reason)];
     if (refused) return setRangeError(refused);
-    setHasStartFailed(true);
+    setStartRefusal(
+      detail.reason === "flow_running" ? refusalSentence(detail) : START_FAILED,
+    );
   }
 
   const shownRequest = request.data;
@@ -420,8 +416,10 @@ export function SyncDialog({
             estimate={data}
             isStale={estimate.isPlaceholderData}
           />
-          {hasStartFailed ? (
-            <p className="text-cell leading-normal text-flag">{START_FAILED}</p>
+          {startRefusal ? (
+            <p role="alert" className="text-cell leading-normal text-flag">
+              {startRefusal}
+            </p>
           ) : null}
         </>
       ) : estimate.isError ? (

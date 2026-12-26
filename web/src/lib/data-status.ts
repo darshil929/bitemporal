@@ -42,6 +42,12 @@ export const STAGE_WORDS: Record<Stage, string> = {
   checks: "checks",
 };
 
+// What started a run no one asked for in the application, after the word "started".
+export const STARTER_WORDS: Readonly<Record<string, string>> = {
+  schedule: " by the schedule",
+  command_line: " from the command line",
+};
+
 // The morning sync runs at 07:30 India time, by when every file of the weekday before is due.
 const FILES_DUE = "07:30";
 

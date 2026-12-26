@@ -11,8 +11,9 @@ from api.routers.market import MARKET_READ_RESPONSES
 from api.schemas.data_status import DataStatusResponse
 from api.schemas.flow_requests import (
     FlowRequestResponse,
+    FlowRunning,
+    RequestConflictResponse,
     RequestEndedResponse,
-    RequestPendingResponse,
     SyncRequestBody,
 )
 from api.schemas.flow_run_estimates import (
@@ -35,8 +36,8 @@ router = APIRouter(
 RANGE_REFUSED: dict[int | str, dict[str, Any]] = {
     status.HTTP_422_UNPROCESSABLE_CONTENT: {"model": RangeRefusedResponse}
 }
-REQUEST_PENDING: dict[int | str, dict[str, Any]] = {
-    status.HTTP_409_CONFLICT: {"model": RequestPendingResponse}
+REQUEST_CONFLICT: dict[int | str, dict[str, Any]] = {
+    status.HTTP_409_CONFLICT: {"model": RequestConflictResponse}
 }
 NOT_FOUND: dict[int | str, dict[str, Any]] = {status.HTTP_404_NOT_FOUND: {}}
 
@@ -45,6 +46,13 @@ def pending_refusal(pending: flow_requests.RequestPending) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail={"reason": "request_pending", "request_id": pending.request_id},
+    )
+
+
+def running_refusal(running: flow_requests.FlowRunning) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=FlowRunning.model_validate(running.run).model_dump(mode="json"),
     )
 
 
@@ -92,7 +100,7 @@ async def bootstrap_estimate(
 
 
 @router.post(
-    "/sync", status_code=status.HTTP_202_ACCEPTED, responses=RANGE_REFUSED | REQUEST_PENDING
+    "/sync", status_code=status.HTTP_202_ACCEPTED, responses=RANGE_REFUSED | REQUEST_CONFLICT
 )
 async def request_sync(
     body: SyncRequestBody, admin: AdminDependency, database: DatabaseDependency
@@ -106,10 +114,12 @@ async def request_sync(
         ) from refused
     except flow_requests.RequestPending as pending:
         raise pending_refusal(pending) from pending
+    except flow_requests.FlowRunning as running:
+        raise running_refusal(running) from running
     return FlowRequestResponse.model_validate(added)
 
 
-@router.post("/bootstrap", status_code=status.HTTP_202_ACCEPTED, responses=REQUEST_PENDING)
+@router.post("/bootstrap", status_code=status.HTTP_202_ACCEPTED, responses=REQUEST_CONFLICT)
 async def request_bootstrap(
     admin: AdminDependency, database: DatabaseDependency
 ) -> FlowRequestResponse:
@@ -118,6 +128,8 @@ async def request_bootstrap(
         added = await flow_requests.request_bootstrap(database, admin.id)
     except flow_requests.RequestPending as pending:
         raise pending_refusal(pending) from pending
+    except flow_requests.FlowRunning as running:
+        raise running_refusal(running) from running
     return FlowRequestResponse.model_validate(added)
 
 

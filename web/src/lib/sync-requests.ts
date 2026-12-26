@@ -1,6 +1,11 @@
 import type { ProgressRow } from "@/components/status/ProgressList";
 import type { components } from "@/lib/api";
-import { type DataStatus, headline, STAGE_WORDS } from "@/lib/data-status";
+import {
+  type DataStatus,
+  headline,
+  STAGE_WORDS,
+  STARTER_WORDS,
+} from "@/lib/data-status";
 import {
   formatDate,
   formatDateTime,
@@ -132,21 +137,32 @@ export function rangeBounds(estimate: SyncEstimate): string {
     : `To ${today}`;
 }
 
-/** Why the flows refused a request, as a sentence carrying the facts they stored. */
+/** What an API refusal carries beside its status: the reason in a word and its facts. */
+export function refusalFacts(error: unknown): Record<string, unknown> {
+  const detail = (error as { detail?: unknown } | null | undefined)?.detail;
+  return typeof detail === "object" && detail !== null
+    ? (detail as Record<string, unknown>)
+    : {};
+}
+
+/** Why a request was refused, by the API or later by the flows, as a sentence carrying the facts they stored. */
 export function refusalSentence(refusal: Record<string, unknown>): string {
   const fact = (key: string): string | null =>
     typeof refusal[key] === "string" ? refusal[key] : null;
   const [first, last, started] = ["first_day", "last_day", "started_at"].map(
     fact,
   );
+  const starter = STARTER_WORDS[fact("started_by") ?? ""] ?? "";
   switch (refusal.reason) {
     case "flow_running":
       return (
-        (fact("flow") === "bootstrap"
-          ? "The history load is running"
-          : "Another sync is running") +
+        (fact("flow") === "bootstrap" ? "The history load" : "Another sync") +
+        (refusal.started_at === null ? " is waiting to start" : " is running") +
         (first && last ? `: ${formatDayRange(first, last)}` : "") +
-        (started ? `, started ${formatShortDateTime(started)}.` : ".")
+        (started
+          ? `, started${starter} ${formatShortDateTime(started)}`
+          : starter && `, queued${starter}`) +
+        "."
       );
     case "migration_behind":
       return (

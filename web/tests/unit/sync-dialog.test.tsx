@@ -295,6 +295,29 @@ test("a request already waiting opens in place of a second, its refusal as a sen
   expect(within(dialog).queryByRole("button", { name: "Start" })).toBeNull();
 });
 
+test("a sync started elsewhere holds Start back and is named", async () => {
+  const dialog = await startFrom({
+    "POST /data/sync": [
+      409,
+      {
+        detail: {
+          reason: "flow_running",
+          run_id: "terminal",
+          flow: "sync",
+          first_day: "2026-10-04",
+          last_day: "2026-10-10",
+          started_by: "command_line",
+          started_at: "2026-10-10T15:29:00+00:00",
+        },
+      },
+    ],
+  });
+
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    "Another sync is running: 4 to 10 Oct 2026, started from the command line 10 Oct, 20:59.",
+  );
+});
+
 test("a range the API refuses is said beside the days", async () => {
   const dialog = await startFrom({
     "POST /data/sync": [422, { detail: { reason: "after_today" } }],

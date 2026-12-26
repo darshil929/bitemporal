@@ -161,6 +161,31 @@ test.each<[string, Record<string, unknown>, string]>([
     "Another sync is running: 4 to 10 Oct 2026, started 10 Oct, 20:59.",
   ],
   [
+    "a sync started from the command line",
+    {
+      reason: "flow_running",
+      run_id: "terminal",
+      flow: "sync",
+      first_day: "2026-10-04",
+      last_day: "2026-10-10",
+      started_by: "command_line",
+      started_at: "2026-10-10T15:29:00+00:00",
+    },
+    "Another sync is running: 4 to 10 Oct 2026, started from the command line 10 Oct, 20:59.",
+  ],
+  [
+    "a history load the schedule started, waiting to run",
+    {
+      reason: "flow_running",
+      flow: "bootstrap",
+      first_day: "2011-06-22",
+      last_day: "2026-10-10",
+      started_by: "schedule",
+      started_at: null,
+    },
+    "The history load is waiting to start: 22 Jun 2011 to 10 Oct 2026, queued by the schedule.",
+  ],
+  [
     "the database behind its migrations",
     { reason: "migration_behind", found: "0016", expected: "0017" },
     "The database is at migration 0016; this version expects 0017. An administrator runs the migrations first.",

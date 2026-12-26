@@ -20,6 +20,11 @@ pytestmark = pytest.mark.anyio
 StartApi = Callable[[ApiSettings], AbstractAsyncContextManager[httpx.AsyncClient]]
 
 SYNC_WEEK = {"first_day": "2026-11-04", "last_day": "2026-11-10"}
+UNDER_WAY = (
+    "insert into flow_run_under_way (run_id, flow, first_day, last_day, started_by, queued_at,"
+    " started_at, seen_at) values ('terminal', 'sync', '2026-11-03', '2026-11-09', 'command_line',"
+    " '2026-11-10 07:56+00', '2026-11-10 07:56:43+00', now() - %s * interval '1 minute')"
+)
 AUDIT = "select action, detail from audit_event order by id"
 
 
@@ -102,6 +107,38 @@ async def test_no_request_is_taken_while_another_waits_or_runs(
         {"reason": "request_pending", "request_id": first["id"]},
     )
     assert len(requests.execute(AUDIT)) == 1
+
+
+@pytest.mark.parametrize(("path", "body"), [("/data/sync", SYNC_WEEK), ("/data/bootstrap", None)])
+async def test_no_request_is_taken_while_a_run_started_elsewhere_goes(
+    requests: Requests, admin_headers: dict[str, str], path: str, body: dict[str, str] | None
+) -> None:
+    requests.execute(UNDER_WAY, (0,))
+
+    refused = await requests.send("POST", path, admin_headers, body)
+
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        {
+            "reason": "flow_running",
+            "run_id": "terminal",
+            "flow": "sync",
+            "first_day": "2026-11-03",
+            "last_day": "2026-11-09",
+            "started_by": "command_line",
+            "started_at": "2026-11-10T07:56:43Z",
+        },
+    )
+    assert requests.execute("select count(*) from flow_request") == [(0,)]
+    assert requests.execute(AUDIT) == []
+
+
+async def test_a_run_lost_sight_of_holds_no_request_back(
+    requests: Requests, admin_headers: dict[str, str]
+) -> None:
+    requests.execute(UNDER_WAY, (6,))
+
+    assert (await requests.send("POST", "/data/sync", admin_headers, SYNC_WEEK)).status_code == 202
 
 
 async def test_a_range_no_flow_can_run_over_is_refused(

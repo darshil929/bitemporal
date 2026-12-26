@@ -27,7 +27,7 @@ import {
   windowRequests,
   windowSpan,
 } from "@/lib/history-load";
-import { INDIA_TIME } from "@/lib/sync-requests";
+import { INDIA_TIME, refusalFacts, refusalSentence } from "@/lib/sync-requests";
 
 import { HistoryProgress } from "./HistoryProgress";
 
@@ -91,20 +91,13 @@ const COLUMNS: readonly DataTableColumn<Row>[] = [
   },
 ];
 
-function detailOf(error: unknown): Record<string, unknown> {
-  const detail = (error as { detail?: unknown } | null | undefined)?.detail;
-  return typeof detail === "object" && detail !== null
-    ? (detail as Record<string, unknown>)
-    : {};
-}
-
 // The history load's estimate and Start, then the request as it stands, read from the database so a
 // reopened page shows where it is.
 export function HistoryLoad() {
   const queryClient = useQueryClient();
   const [requestId, setRequestId] = useState<number | null>(null);
   const [isStarting, setIsStarting] = useState(false);
-  const [hasFailed, setHasFailed] = useState(false);
+  const [startRefusal, setStartRefusal] = useState<string | null>(null);
   const status = apiQueries.useQuery("get", "/data/status", undefined, {
     refetchInterval: readStatusEvery,
   });
@@ -131,7 +124,7 @@ export function HistoryLoad() {
 
   async function start() {
     setIsStarting(true);
-    setHasFailed(false);
+    setStartRefusal(null);
     const answer = await apiClient.POST("/data/bootstrap").catch(() => null);
     setIsStarting(false);
     void queryClient.invalidateQueries({ queryKey: ["get", "/data/status"] });
@@ -145,9 +138,15 @@ export function HistoryLoad() {
       queryClient.setQueryData(queryKey, answer.data);
       return setRequestId(answer.data.id);
     }
-    const pending = detailOf(answer?.error).request_id;
-    if (typeof pending === "number") return setRequestId(pending);
-    setHasFailed(true);
+    const facts = refusalFacts(answer?.error);
+    if (typeof facts.request_id === "number") {
+      return setRequestId(facts.request_id);
+    }
+    setStartRefusal(
+      facts.reason === "flow_running"
+        ? refusalSentence(facts)
+        : HISTORY_START_FAILED,
+    );
   }
 
   const shown = request.data;
@@ -202,8 +201,10 @@ export function HistoryLoad() {
         ) : (
           <Skeleton className="h-40 w-full" />
         )}
-        {hasFailed ? (
-          <p className="text-cell text-flag">{HISTORY_START_FAILED}</p>
+        {startRefusal ? (
+          <p role="alert" className="text-cell text-flag">
+            {startRefusal}
+          </p>
         ) : null}
         <div>
           <Button
