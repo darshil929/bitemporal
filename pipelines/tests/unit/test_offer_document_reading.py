@@ -1,8 +1,11 @@
 """Reading what an offer document states of itself."""
 
 import pytest
+from pypdfium2 import PdfiumError
 
-from fixtures.pdf import pdf, prose
+from fixtures.offer_table import HEADINGS, TITLE, WIDTHS, stated
+from fixtures.pdf import pdf, prose, ruled
+from fixtures.price_basis import price_basis
 from pipelines import offer_document_reading
 from pipelines.offer_document_reading import read_apart, read_offer
 from pipelines.sources.errors import SchemaDrift
@@ -80,3 +83,45 @@ def test_a_document_that_never_ends_is_given_up(monkeypatch: pytest.MonkeyPatch)
 
     with pytest.raises(SchemaDrift, match="was not read within"):
         read_apart(pdf(prose()))
+
+
+OFFERED = ruled(
+    (TITLE, HEADINGS, ("Offer for Sale", "Nil", stated("9,000,000"), stated("9,000,000"), "")),
+    WIDTHS,
+)
+
+
+def test_the_price_basis_is_read_beside_the_offer() -> None:
+    reading = read_offer(pdf(prose() + OFFERED, price_basis()))
+
+    assert reading.basis_faults == ()
+    assert {value.field for value in reading.values} >= {
+        "offer_for_sale_shares",
+        "basic_eps",
+        "peer_price",
+    }
+
+
+def test_a_company_without_listed_peers_is_recorded_with_its_words() -> None:
+    words = "Industry P/E ratio: There are no listed companies in India of a similar business."
+    stated_none = [value for value in read_offer(pdf(prose(words))).values if value.item == ""]
+
+    assert [(value.field, value.value, value.page) for value in stated_none] == [
+        ("listed_peers", "none", 1)
+    ]
+
+
+@pytest.mark.parametrize("texts", [PdfiumError("damaged"), [""]])
+def test_a_document_that_cannot_be_searched_keeps_what_its_offer_states(
+    texts: PdfiumError | list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def search(payload: bytes) -> list[str]:
+        if isinstance(texts, PdfiumError):
+            raise texts
+        return texts
+
+    monkeypatch.setattr(offer_document_reading, "_texts", search)
+    reading = read_offer(pdf(prose() + OFFERED, price_basis()))
+
+    assert [value.field for value in reading.values][:1] == ["fresh_issue_shares"]
+    assert reading.basis_faults == ("the text of its pages cannot be searched",)

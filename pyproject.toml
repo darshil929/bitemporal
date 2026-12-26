@@ -58,3 +58,7 @@ python_version = "3.12"
 strict = true
 mypy_path = ["api/src", "model-client/src", "pipelines/src", "pipelines/tests", "scripts"]
 explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = "pypdfium2"
+ignore_missing_imports = true

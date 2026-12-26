@@ -1,5 +1,5 @@
 """What an offer document states of itself: whether it can be read, its company's registration, the
-words of its first pages, and how the offer divides.
+words of its first pages, how the offer divides, and what its price is based on.
 
     python -m pipelines.offer_document_reading < document.pdf
 
@@ -12,19 +12,22 @@ import re
 import resource
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 import pdfplumber
 from pdfplumber.page import Page
 from pydantic import BaseModel
+from pypdfium2 import PdfDocument, PdfiumError
 
+from pipelines.offer_earnings_reading import UntrustedEarnings, YearEarnings, read_earnings
 from pipelines.offer_parts_reading import PrintedValue, UntrustedTable, read_parts
+from pipelines.offer_peers_reading import PeersReading, UntrustedPeers, read_peers
 from pipelines.sources.errors import SchemaDrift
 
 # Raised with any change to what is read or how, so the values of each stand apart.
-READER_VERSION = "1"
+READER_VERSION = "2"
 
-# A prospectus of 600 pages takes about two seconds.
+# A prospectus of 600 pages takes about three seconds.
 READ_WITHIN_SECONDS = 60.0
 # Told not to look for modules in the folder it is started in.
 COMMAND = [sys.executable, "-P", "-m", "pipelines.offer_document_reading"]
@@ -46,8 +49,8 @@ class NoPages(SchemaDrift):
 
 
 class OfferReading(BaseModel, frozen=True):
-    """What was read of one document, and why the offer's parts were not. A scanned one is not
-    readable, and states nothing."""
+    """What was read of one document, and why the offer's parts, its earnings or its peers were not.
+    A scanned one is not readable, and states nothing."""
 
     pages: int
     is_readable: bool
@@ -55,6 +58,7 @@ class OfferReading(BaseModel, frozen=True):
     opening: str = ""
     values: tuple[PrintedValue, ...] = ()
     fault: str | None = None
+    basis_faults: tuple[str, ...] = ()
 
 
 def read_apart(payload: bytes) -> OfferReading:
@@ -104,6 +108,7 @@ def read_offer(payload: bytes) -> OfferReading:
                 except UntrustedTable as refusal:
                     fault = str(refusal)
             page.close()
+        basis, basis_faults = _price_basis(document.pages, payload)
     if values is None and fault is None:
         fault = "no table of the offer was found"
     return OfferReading(
@@ -111,9 +116,78 @@ def read_offer(payload: bytes) -> OfferReading:
         is_readable=True,
         registration=registration,
         opening=opening,
-        values=values or (),
+        values=(*(values or ()), *basis),
         fault=fault,
+        basis_faults=tuple(basis_faults),
     )
+
+
+def _price_basis(pages: Sequence[Page], payload: bytes) -> tuple[list[PrintedValue], list[str]]:
+    """What the price is compared by, and what of it was not read. The pages that hold it are found
+    by their text alone."""
+    try:
+        texts = _texts(payload)
+    except PdfiumError:
+        texts = []
+    # A damaged document can be opened by one library and not by the other, or with fewer pages.
+    if len(texts) != len(pages):
+        return [], ["the text of its pages cannot be searched"]
+    values: list[PrintedValue] = []
+    faults: list[str] = []
+    try:
+        values += (value for year in read_earnings(pages, texts) for value in _of_year(year))
+    except UntrustedEarnings as refusal:
+        faults.append(str(refusal))
+    try:
+        peers = read_peers(pages, texts)
+    except UntrustedPeers as refusal:
+        faults.append(str(refusal))
+    else:
+        values += _of_peers(peers)
+        faults += (f"peer {name}: {why}" for name, why in peers.refused)
+    return values, faults
+
+
+def _texts(payload: bytes) -> list[str]:
+    document = PdfDocument(payload)
+    try:
+        return [" ".join(page.get_textpage().get_text_range().split()) for page in document]
+    finally:
+        document.close()
+
+
+def _of_year(year: YearEarnings) -> Iterator[PrintedValue]:
+    for field, value in (("basic_eps", year.basic), ("diluted_eps", year.diluted)):
+        yield PrintedValue(
+            field=field,
+            item=year.year_end.isoformat(),
+            value=value,
+            unit="₹",
+            page=year.page,
+            quote=year.quote,
+        )
+
+
+def _of_peers(reading: PeersReading) -> Iterator[PrintedValue]:
+    if reading.none_listed is not None:
+        page, words = reading.none_listed
+        yield PrintedValue(field="listed_peers", value="none", unit=None, page=page, quote=words)
+    for peer in reading.peers:
+        for field, value, unit in (
+            ("peer_price", peer.price, "₹"),
+            ("peer_basic_eps", peer.basic, "₹"),
+            ("peer_diluted_eps", peer.diluted, "₹"),
+            ("peer_price_to_earnings", peer.ratio, None),
+        ):
+            if value is not None:
+                yield PrintedValue(
+                    field=field,
+                    item=peer.name,
+                    value=value,
+                    unit=unit,
+                    page=peer.page,
+                    quote=peer.quote,
+                )
 
 
 def _is_readable(pages: Sequence[Page]) -> bool:

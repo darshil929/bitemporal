@@ -270,6 +270,7 @@ dependencies = [
     { name = "pdfplumber" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic-settings" },
+    { name = "pypdfium2" },
     { name = "sqlalchemy" },
     { name = "tenacity" },
 ]
@@ -288,6 +289,7 @@ requires-dist = [
     { name = "pdfplumber", specifier = ">=0.11" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pydantic-settings", specifier = ">=2.7" },
+    { name = "pypdfium2", specifier = ">=5.0" },
     { name = "sqlalchemy", specifier = ">=2.0" },
     { name = "tenacity", specifier = ">=9.1" },
 ]
