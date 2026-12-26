@@ -21,10 +21,14 @@ HEADINGS = {
     "name": re.compile(r"^(?:name of|compan(?:y|ies)\b|particulars\b)", re.IGNORECASE),
     "price": re.compile(r"\bclosin ?g\b|market price|\bCMP\b", re.IGNORECASE),
     "ratio": re.compile(r"\bP ?/ ?E|\bPE\b|\bprice ?/ ?earnings", re.IGNORECASE),
+    "book_ratio": re.compile(r"\bP ?/ ?B(?:V\b|\b)|\bprice (?:to|/) ?book\b", re.IGNORECASE),
+    "net_assets": re.compile(r"\bNAV\b|\bnet asset", re.IGNORECASE),
     "basic": re.compile(r"\bbasic\b", re.IGNORECASE),
     "diluted": re.compile(r"\bdilut", re.IGNORECASE),
 }
 FIGURES = ("price", "ratio", "basic", "diluted")
+# Printed beside the others for a company whose price is compared by its net assets.
+BOOK = ("book_ratio", "net_assets")
 # Columns that can name a kind of earnings beside what they hold.
 OTHERS = re.compile(
     r"\bNAV\b|net asset|net[\s-]*worth|\bRo\s?N\s?W\b|return on|\bP ?/ ?B|book value|revenue|\bPAT\b"
@@ -98,6 +102,7 @@ class PrintedPeer(BaseModel, frozen=True):
     basic: str
     diluted: str
     ratio: str | None
+    net_assets: str | None = None
     page: int
     quote: str
 
@@ -264,9 +269,9 @@ class PeersTable:
         fault = None
         for (left, _, right, _), text in row:
             for heading in _names(column_of(Column(left, right, text), self._columns)):
-                if heading in held:
+                if heading in held and heading not in BOOK:
                     fault = f"two cells stand under its {heading}"
-                held[heading] = _whole(text) if heading in FIGURES else self._name(text)
+                held[heading] = _whole(text) if heading != "name" else self._name(text)
         name = held.get("name") or f"a row on page {page}"
         if not any(heading in held for heading in FIGURES):
             across = " ".join(text for _, text in row)
@@ -285,6 +290,7 @@ class PeersTable:
             basic=held["basic"],
             diluted=held["diluted"],
             ratio=ratio if _is_figure(ratio) else None,
+            net_assets=_net_assets(held),
             page=page,
             quote=" ".join(text for _, text in row),
         )
@@ -423,7 +429,7 @@ def _names(column: Column | None) -> tuple[str, ...]:
         return ()
     named = tuple(name for name, fits in HEADINGS.items() if fits.search(column.text))
     # A ratio can say which earnings it is based on, and a price of what share it is.
-    for name in ("ratio", "price"):
+    for name in ("ratio", "price", *BOOK):
         if name in named:
             return (name,)
     if OTHERS.search(column.text):
@@ -473,6 +479,14 @@ def _fault(held: dict[str, str]) -> str | None:
     if any(each * FAR_APART < 1 or each > FAR_APART for each in times):
         return "its basic and its diluted earnings are too far apart"
     return None
+
+
+def _net_assets(held: dict[str, str]) -> str | None:
+    """The net assets of a share where the price over them makes the ratio printed beside them."""
+    ratio, value = (held.get(name, "") for name in BOOK)
+    if not _is_figure(ratio) or not _is_figure(value):
+        return None
+    return value if _makes(held["price"], value, ratio) else None
 
 
 def _makes(price: str, earnings: str, ratio: str) -> bool:
