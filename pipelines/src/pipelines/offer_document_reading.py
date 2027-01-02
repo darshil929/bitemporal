@@ -19,6 +19,7 @@ from pdfplumber.page import Page
 from pydantic import BaseModel
 from pypdfium2 import PdfDocument, PdfiumError
 
+from pipelines.offer_cash_flow_reading import UntrustedCashFlow, read_cash_flow
 from pipelines.offer_earnings_reading import UntrustedEarnings, YearEarnings, read_earnings
 from pipelines.offer_net_assets_reading import (
     UntrustedNetAssets,
@@ -32,7 +33,7 @@ from pipelines.offer_profit_reading import UntrustedProfit, read_profit, read_sh
 from pipelines.sources.errors import SchemaDrift
 
 # Raised with any change to what is read or how, so the values of each stand apart.
-READER_VERSION = "3"
+READER_VERSION = "4"
 
 # A prospectus of 600 pages takes about three seconds.
 READ_WITHIN_SECONDS = 60.0
@@ -159,7 +160,10 @@ def _price_basis(pages: Sequence[Page], payload: bytes) -> tuple[list[PrintedVal
             values.append(business)
             if years:
                 values.append(read_net_assets(texts, years[0].year_end))
-    except UntrustedNetAssets as refusal:
+        elif years:
+            # The cash of a lender goes out as it lends.
+            values += read_cash_flow(texts, [year.year_end for year in years])
+    except (UntrustedNetAssets, UntrustedCashFlow) as refusal:
         faults.append(str(refusal))
     try:
         peers = read_named_peers(pages, texts, years[0] if years else None)

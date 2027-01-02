@@ -5,7 +5,7 @@ from pypdfium2 import PdfiumError
 
 from fixtures.offer_table import HEADINGS, TITLE, WIDTHS, stated
 from fixtures.pdf import pdf, prose, ruled
-from fixtures.price_basis import PEERS, price_basis
+from fixtures.price_basis import PEERS, cash_flow_statement, price_basis
 from pipelines import offer_document_reading
 from pipelines.offer_document_reading import read_apart, read_offer
 from pipelines.sources.errors import SchemaDrift
@@ -92,7 +92,7 @@ OFFERED = ruled(
 
 
 def test_the_price_basis_is_read_beside_the_offer() -> None:
-    reading = read_offer(pdf(prose() + OFFERED, price_basis()))
+    reading = read_offer(pdf(prose() + OFFERED, price_basis(), cash_flow_statement()))
 
     assert reading.basis_faults == ()
     assert {value.field for value in reading.values} >= {
@@ -102,19 +102,20 @@ def test_the_price_basis_is_read_beside_the_offer() -> None:
         "shares_before_offer",
         "profit",
         "earlier_profit",
+        "cash_from_operations",
     }
 
 
-def test_the_net_assets_of_a_lender_are_read_and_of_no_other_company() -> None:
+def test_the_net_assets_of_a_lender_are_read_and_the_cash_of_any_other_company() -> None:
     page = prose("NAV per share As at March 31, 2026 58.82"), prose("NAV per share 58.82")
     lending = prose("Gross NPA and CRAR of our Company")
 
     for document, fields in (
         (pdf(price_basis(), *page, lending), {"business", "net_asset_value"}),
-        (pdf(price_basis(), *page), set()),
+        (pdf(price_basis(), *page, cash_flow_statement()), {"cash_from_operations"}),
     ):
         read = {value.field for value in read_offer(document).values}
-        assert read & {"business", "net_asset_value"} == fields
+        assert read & {"business", "net_asset_value", "cash_from_operations"} == fields
 
 
 def test_a_comparison_short_of_a_company_says_so() -> None:
