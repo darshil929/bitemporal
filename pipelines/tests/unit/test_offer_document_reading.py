@@ -101,6 +101,7 @@ def test_the_price_basis_is_read_beside_the_offer() -> None:
         "peer_price",
         "shares_before_offer",
         "profit",
+        "earlier_profit",
     }
 
 

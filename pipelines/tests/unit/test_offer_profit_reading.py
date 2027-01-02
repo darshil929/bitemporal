@@ -68,9 +68,15 @@ def test_shares_that_are_not_stated_once_are_refused(texts: list[str], why: str)
         read_shares(texts)
 
 
-def test_the_profit_of_the_latest_year_is_read_with_its_unit_and_page() -> None:
-    profit = read_profit([NOTE + SHARES + EARNED], years("8.29", "5.13", "3.82"), outstanding())
+def test_the_profit_of_each_year_is_read_with_its_unit_and_page() -> None:
+    profit, *earlier = read_profit(
+        [NOTE + SHARES + EARNED], years("8.29", "5.13", "3.82"), outstanding()
+    )
 
+    assert [(each.field, each.item, each.value) for each in earlier] == [
+        ("earlier_profit", "2025-03-31", "148.83"),
+        ("earlier_profit", "2024-03-31", "110.90"),
+    ]
     assert (profit.field, profit.item, profit.value, profit.unit, profit.page) == (
         "profit",
         "2026-03-31",
@@ -85,7 +91,7 @@ def test_the_profit_of_all_holders_is_not_taken_for_that_of_the_shareholders() -
     """Two rupees in a hundred apart, the part of other holders among it."""
     whole = "Profit for the year 141.56 250.78 150.02 110.90 "
 
-    profit = read_profit(
+    profit, *_ = read_profit(
         [NOTE + whole + SHARES + EARNED], years("8.29", "5.13", "3.82"), outstanding()
     )
     assert profit.value == "244.79"
@@ -100,7 +106,7 @@ def test_comprehensive_income_is_no_profit() -> None:
 
 
 def test_the_shares_can_stand_on_the_next_page() -> None:
-    profit = read_profit([NOTE + EARNED, SHARES], years("8.29", "5.13", "3.82"), outstanding())
+    profit, *_ = read_profit([NOTE + EARNED, SHARES], years("8.29", "5.13", "3.82"), outstanding())
 
     assert (profit.value, profit.page) == ("244.79", 1)
 
@@ -111,7 +117,7 @@ def test_figures_are_read_where_their_labels_stand_apart() -> None:
         "89,675,000 89,675,000 88,780,155 78,642,687 -0.25 7.84 5.44 4.51 Profit after taxation"
     )
 
-    profit = read_profit([words], years("7.84", "5.44", "4.51"), outstanding("89,675,000"))
+    profit, *_ = read_profit([words], years("7.84", "5.44", "4.51"), outstanding("89,675,000"))
     assert profit.value == "702.77"
 
 
@@ -123,7 +129,7 @@ def test_shares_are_counted_in_the_unit_of_the_profit() -> None:
     )
     earned = years("3.85", "5.09", "1.72")
 
-    profit = read_profit([words], earned, outstanding("8,40,00,070"))
+    profit, *_ = read_profit([words], earned, outstanding("8,40,00,070"))
     assert (profit.value, profit.unit) == ("3,235.11", "₹ lakh")
     for far_apart in ("84,00,007", "84,00,00,700"):
         with pytest.raises(UntrustedProfit):
@@ -136,7 +142,9 @@ def test_a_loss_is_read_as_it_is_printed() -> None:
         "40,90,58,390 39,62,17,004 39,28,15,214 (3.09) (2.62) (5.07)"
     )
 
-    profit = read_profit([words], years("(3.09)", "(2.62)", "(5.07)"), outstanding("515,251,381"))
+    profit, *_ = read_profit(
+        [words], years("(3.09)", "(2.62)", "(5.07)"), outstanding("515,251,381")
+    )
     assert profit.value == "(1,262.08)"
 
 
@@ -162,3 +170,18 @@ def test_two_profits_that_make_the_same_earnings_are_refused() -> None:
 
     with pytest.raises(UntrustedProfit, match="more than one profit"):
         read_profit([words], years("8.29", "5.13", "3.82"), outstanding())
+
+
+def test_two_rows_that_share_the_latest_year_alone_give_that_year() -> None:
+    words = NOTE + "Profit for the year 135.57 244.79 148.84 110.90 " + SHARES + EARNED
+
+    read = read_profit([words], years("8.29", "5.13", "3.82"), outstanding())
+    assert [(each.field, each.value) for each in read] == [("profit", "244.79")]
+
+
+def test_a_unit_that_is_not_read_is_none_of_the_others() -> None:
+    words = NOTE.replace("₹ Millions", "₹ thousands") + SHARES + EARNED
+
+    for also in ("", " (₹ in million)"):
+        with pytest.raises(UntrustedProfit, match="no profit over its shares"):
+            read_profit([words + also], years("8.29", "5.13", "3.82"), outstanding())
