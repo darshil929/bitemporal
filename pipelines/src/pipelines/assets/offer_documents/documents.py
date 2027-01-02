@@ -37,7 +37,8 @@ def ingest_documents(
     context: AssetExecutionContext, database: Database, offer_documents: OfferDocuments
 ) -> MaterializeResult[None]:
     """Store each document not yet read. One that cannot be fetched, read or stored costs itself
-    alone, and is tried and named again the next day."""
+    alone, and is tried and named again the next day. A list that cannot be asked is named, and the
+    documents of the newest held from a day before are read in its place."""
     adapter = offer_documents.adapter()
     asked_at = india_clock.now()
     with database.connect() as connection:
@@ -46,16 +47,22 @@ def ingest_documents(
 
     faults: list[str] = []
     added = 0
+    listed_on = asked_at.date()
     try:
         listed = parse_documents(adapter.fetch_list(asked_at.date())) if issues else ()
     except SourceError as failure:
-        faults.append(f"list: {failure}")
-        listed = ()
+        held = adapter.held_list(asked_at.date())
+        if held is None:
+            faults.append(f"list: {failure}")
+            listed = ()
+        else:
+            listed_on, listed = held
+            faults.append(f"list: {failure}; read as listed on {listed_on}")
     for issue in issues:
         found = documents_of(issue, listed, asked_at)
         kinds = {document.kind for document, _ in found}
         # An exchange lists it before bidding, under a name or an address this may no longer know.
-        if listed and "rhp" not in kinds and asked_at.date() >= issue.opens_on:
+        if listed and "rhp" not in kinds and listed_on >= issue.opens_on:
             faults.append(f"{issue.name}: no red herring prospectus is found")
         for document, published_at in found:
             if (issue.issue_id, published_at) in read:

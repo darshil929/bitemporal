@@ -1,7 +1,8 @@
 """BSE's list of offer documents, and the files it names.
 
 The list gives each company's draft, red herring prospectus and prospectus, by the company's name
-alone. It holds mainboard issues; those of the SME platform are absent.
+alone. It holds mainboard issues; those of the SME platform are absent. Each day's list is held, so
+one that cannot be asked gives way to the newest held from a day before.
 """
 
 import hashlib
@@ -38,6 +39,8 @@ COLUMNS: dict[str, DocumentKind] = {
 }
 # The time in India a file was put on the exchange's site ends its name. Older names carry none.
 UPLOADED = re.compile(r"_([0-9]{14})\.pdf", re.IGNORECASE)
+# The key a day's list is held under.
+HELD_LIST = re.compile(r"list-as-of-([0-9]{4})([0-9]{2})([0-9]{2})")
 # The issue list and the document list write a company's form differently.
 COMPANY_FORMS = frozenset({"limited", "ltd", "private", "pvt"})
 
@@ -118,6 +121,20 @@ class BseOfferDocuments:
         parse_documents(payload)
         self._cache.write(SOURCE_ID, key, ".json", payload)
         return payload
+
+    def held_list(self, asked_on: date) -> tuple[date, tuple[OfferDocument, ...]] | None:
+        """The newest list held from a day before, with its day; none where no list is held."""
+        days = [
+            date(*(int(part) for part in found.groups()))
+            for key in self._cache.partitions(SOURCE_ID, ".json")
+            if (found := HELD_LIST.fullmatch(key))
+        ]
+        earlier = [day for day in days if day < asked_on]
+        if not earlier:
+            return None
+        day = max(earlier)
+        payload = self._cache.read(SOURCE_ID, f"list-as-of-{day:%Y%m%d}", ".json")
+        return None if payload is None else (day, parse_documents(payload))
 
     def set_aside(self, document: OfferDocument) -> None:
         """Keep a file that could not be read under another name, so it is fetched again. The second

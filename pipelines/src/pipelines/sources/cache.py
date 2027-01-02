@@ -69,6 +69,14 @@ class DiskCache:
         )
         return kept
 
+    def partitions(self, source_id: str, suffix: str) -> list[str]:
+        """The key of every entry held for a source under a suffix, a partial write left out."""
+        return sorted(
+            path.name.removesuffix(suffix)
+            for path in self.root.joinpath(source_id).glob(f"*{suffix}")
+            if not path.name.startswith(".")
+        )
+
     def latest(self, source_id: str, partition_key: str, suffix: str) -> bytes | None:
         """The most recent version held of a partition, the first copy where none followed it."""
         later = self.versions(source_id, partition_key, suffix)

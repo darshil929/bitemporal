@@ -113,3 +113,16 @@ def test_a_failed_write_leaves_only_what_was_held(tmp_path: Path) -> None:
             cache.write_validators(SOURCE_ID, PARTITION, SUFFIX, {"etag": '"v2"'})
 
     assert files_under(tmp_path) == held
+
+
+def test_the_entries_held_for_a_source_are_listed_by_key(tmp_path: Path) -> None:
+    cache = DiskCache(tmp_path)
+    for key in ("2026-07-31", "2026-07-30"):
+        cache.write(SOURCE_ID, key, SUFFIX, PAYLOAD)
+    cache.write(SOURCE_ID, "2026-07-29", ".zip", PAYLOAD)
+    cache.write("nse_bhavcopy_equity", "2026-07-28", SUFFIX, PAYLOAD)
+    (tmp_path / SOURCE_ID / ".2026-07-27.csv.0123456789abcdef.partial").write_bytes(PAYLOAD)
+    (tmp_path / SOURCE_ID / ".2026-07-26.csv").write_bytes(PAYLOAD)
+
+    assert cache.partitions(SOURCE_ID, SUFFIX) == ["2026-07-30", "2026-07-31"]
+    assert cache.partitions("bse_delivery", SUFFIX) == []
