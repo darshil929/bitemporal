@@ -12,7 +12,7 @@ from fixtures.database import PointedDatabase
 from fixtures.offer_issue import CLOSES, OPENS, READ_AT
 from fixtures.offer_table import HEADINGS, IDENTITY, TITLE, WIDTHS, stated
 from fixtures.pdf import pdf, prose, ruled
-from fixtures.price_basis import PEERS, price_basis
+from fixtures.price_basis import PEERS, cash_flow_statement, price_basis
 from pipelines import india_clock
 from pipelines.assets.offer_documents import documents
 from pipelines.assets.offer_documents.documents import ingest_documents
@@ -66,7 +66,7 @@ class DrawnDocuments(OfferDocuments):
             name = "Another Company" if kind == "another company" else document.company
             table = b"" if kind == "no table" else ruled((TITLE, HEADINGS, SOLD), WIDTHS)
             basis = price_basis(CONTRADICTING if kind == "contradicting peer" else PEERS)
-            return pdf(prose(name, IDENTITY, document.kind) + table, basis)
+            return pdf(prose(name, IDENTITY, document.kind) + table, basis, cash_flow_statement())
 
         adapter.fetch_list = fetch_list  # type: ignore[method-assign]
         adapter.fetch_file = fetch_file  # type: ignore[method-assign]
@@ -133,6 +133,7 @@ def test_the_basis_of_the_price_is_stored_by_year_and_by_peer(database: PointedD
     """
     assert rows(database, basis) == [
         ("2026-03-31", "basic_eps", "7.84", "₹", 2),
+        ("2026-03-31", "cash_from_operations", "(75.64)", "₹ million", 2),
         ("2026-03-31", "diluted_eps", "7.84", "₹", 2),
         ("2026-03-31", "profit", "702.77", "₹ million", 2),
         ("Allied Digital Services Ltd", "peer_basic_eps", "6.30", "₹", 2),
