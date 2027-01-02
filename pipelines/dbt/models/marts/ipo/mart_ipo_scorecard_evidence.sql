@@ -123,3 +123,21 @@ select
     quote,
     read_at as as_of_timestamp
 from {{ ref('int_ipo_valuation_inputs') }}
+union all
+select
+    issue_id,
+    'financial_record' as component,
+    question as input,
+    coalesce(year_end::text, 'year ' || place) as item,
+    value,
+    unit,
+    year_end as period_date,
+    missing_reason,
+    null as left_out_reason,
+    source_id,
+    document_id,
+    document_kind,
+    page as document_page,
+    quote,
+    read_at as as_of_timestamp
+from {{ ref('int_ipo_financial_checks') }}
