@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import httpx
 from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_exponential_jitter
 
-from pipelines.sources.errors import NotPublished, SourceUnavailable
+from pipelines.sources.errors import NotPublished, SourcePaused, SourceUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -77,16 +77,27 @@ class ThrottledClient:
         client: httpx.Client,
         throttle: Throttle,
         initial_backoff_seconds: float = INITIAL_BACKOFF_SECONDS,
+        paused_hosts: frozenset[str] = frozenset(),
     ) -> None:
         self.source_id = source_id
         self._client = client
         self._throttle = throttle
+        self._paused_hosts = paused_hosts
+        # A redirect is a request of its own, so it is held to the pause as the first one is.
+        client.event_hooks = {
+            **client.event_hooks,
+            "request": [*client.event_hooks["request"], self._refuse_paused],
+        }
         self._retrying = Retrying(
             retry=retry_if_exception(_is_transient),
             stop=stop_after_attempt(MAX_ATTEMPTS),
             wait=wait_exponential_jitter(initial=initial_backoff_seconds, max=MAX_BACKOFF_SECONDS),
             reraise=True,
         )
+
+    def _refuse_paused(self, request: httpx.Request) -> None:
+        if request.url.host in self._paused_hosts:
+            raise SourcePaused(f"{self.source_id} is not asked: {request.url.host} is paused")
 
     def get(
         self,

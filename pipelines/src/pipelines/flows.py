@@ -88,7 +88,8 @@ LOG_FOLDER = "flow-logs"
 # again and answered, the rows a corrected file changed and the days that could not be asked for
 # again; years of ex-dates for corporate actions, with the stored actions an answer left out for
 # instruments the venue no longer trades and the stored texts it replaced with others; statuses for
-# a list of securities. A run from before a count existed shows it as a dash.
+# a list of securities. A year or a status on a paused host is counted as paused, never as failed. A
+# run from before a count existed shows it as a dash.
 DAY_COUNTS = (
     "published",
     "unpublished",
@@ -103,10 +104,10 @@ SOURCE_COUNTS = {
     "nse_bhavcopy": DAY_COUNTS,
     "bse_delivery": DAY_COUNTS,
     "nse_delivery": DAY_COUNTS,
-    "corporate_actions": ("ranges", "failed", "excused", "withdrawn"),
-    "nse_corporate_actions": ("ranges", "failed", "excused", "withdrawn"),
-    "bse_instrument_names": ("lists", "failed"),
-    "nse_instrument_names": ("lists", "failed"),
+    "corporate_actions": ("ranges", "failed", "excused", "withdrawn", "paused"),
+    "nse_corporate_actions": ("ranges", "failed", "excused", "withdrawn", "paused"),
+    "bse_instrument_names": ("lists", "failed", "paused"),
+    "nse_instrument_names": ("lists", "failed", "paused"),
 }
 
 # The rows a dbt test returned, as dagster-dbt records them on the check's evaluation.

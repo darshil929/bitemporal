@@ -7,6 +7,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+import respx
 from alembic.config import Config
 from dagster import build_asset_context
 
@@ -14,7 +15,7 @@ from fixtures.database import MIGRATION_SCHEMA, PointedDatabase
 from pipelines.assets.ingestion.instrument_names import ingest_bse_names, ingest_nse_names
 from pipelines.resources import NseLists, ScripLists
 from pipelines.sources.bse.scrip_list import BseScripList
-from pipelines.sources.errors import SourceUnavailable
+from pipelines.sources.errors import SourcePaused, SourceUnavailable
 from pipelines.sources.nse.equity_list import NseEquityList
 from pipelines.sources.registry import SourceDefinition
 
@@ -32,16 +33,21 @@ UNLISTED = ("590099", "INE000A01011")
 class RecordedScripLists:
     """The real adapter and registry entry, answering each status from its recorded response.
 
-    A status in `refused` stands for one the venue would not serve, and `renamed` rewrites a name
-    in the recorded answers, standing for a list read after a company changed its name.
+    A status in `refused` stands for one the venue would not serve, one in `paused` for one not
+    asked, and `renamed` rewrites a name in the recorded answers, standing for a list read after a
+    company changed its name.
     """
 
     def __init__(
-        self, refused: frozenset[str] = frozenset(), renamed: dict[str, str] | None = None
+        self,
+        refused: frozenset[str] = frozenset(),
+        renamed: dict[str, str] | None = None,
+        paused: frozenset[str] = frozenset(),
     ) -> None:
         self._real = ScripLists()
         self._refused = refused
         self._renamed = renamed or {}
+        self._paused = paused
 
     def definition(self) -> SourceDefinition:
         return self._real.definition()
@@ -52,6 +58,8 @@ class RecordedScripLists:
         def fetch(status: str, collected_on: date) -> bytes:
             if status in self._refused:
                 raise SourceUnavailable(f"the venue did not serve the {status} scrips")
+            if status in self._paused:
+                raise SourcePaused(f"the {status} scrips were not asked")
             text = (CASSETTES / f"{status.lower()}.json").read_text()
             for before, after in self._renamed.items():
                 text = text.replace(f'"{before}"', f'"{after}"')
@@ -223,3 +231,27 @@ def test_a_board_not_read_names_nothing(database: PointedDatabase, postgres_dsn:
     result = ingest_nse_names(build_asset_context(), database, refused, READ_ON)
 
     assert (dict(result.metadata)["failed"], names(postgres_dsn)) == (1, [])
+
+
+@respx.mock
+def test_a_list_on_a_paused_host_is_not_asked_and_names_nothing(
+    database: PointedDatabase, postgres_dsn: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SOURCE_PAUSED_HOSTS", "api.bseindia.com")
+    monkeypatch.setenv("SOURCE_CACHE_DIR", str(tmp_path))
+    venue = respx.get(url__startswith=ScripLists().definition().base_url)
+
+    result = ingest_bse_names(build_asset_context(), database, ScripLists(), READ_ON)
+
+    counts = dict(result.metadata)
+    assert not venue.called
+    assert (counts["lists"], counts["failed"], counts["paused"]) == (0, 0, 3)
+    assert names(postgres_dsn) == face_values(postgres_dsn) == []
+    assert rows(postgres_dsn, "select count(*) from ingestion_log") == [(0,)]
+
+
+def test_a_list_paused_in_part_names_nothing(database: PointedDatabase, postgres_dsn: str) -> None:
+    counts = read(database, RecordedScripLists(paused=frozenset({"Active"})))
+
+    assert names(postgres_dsn) == face_values(postgres_dsn) == []
+    assert (counts["lists"], counts["failed"], counts["paused"]) == (2, 0, 1)

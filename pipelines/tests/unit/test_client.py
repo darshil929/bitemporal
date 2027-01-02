@@ -13,19 +13,26 @@ import httpx
 import pytest
 import respx
 
+from pipelines.config.settings import SourceSettings
 from pipelines.sources.bse.bhavcopy import BseBhavcopy
 from pipelines.sources.cache import DiskCache
 from pipelines.sources.client import Throttle, ThrottledClient
-from pipelines.sources.errors import NotPublished, SourceUnavailable
+from pipelines.sources.errors import NotPublished, SourcePaused, SourceUnavailable
 
 SOURCE_ID = "bse_bhavcopy_equity"
 URL = "https://example.test/BhavCopy_20260731.CSV"
+ELSEWHERE = "https://elsewhere.test/BhavCopy_20260731.CSV"
+PAUSED = frozenset({"example.test"})
 PAYLOAD = b"TradDt,ISIN\n"
 FILE = b"".join(b"2026-07-31,INE%06d\n" % number for number in range(5000))
 
 
 def build_client() -> ThrottledClient:
     return ThrottledClient(SOURCE_ID, httpx.Client(), Throttle(0.0), initial_backoff_seconds=0.001)
+
+
+def paused_client(client: httpx.Client | None = None) -> ThrottledClient:
+    return ThrottledClient(SOURCE_ID, client or httpx.Client(), Throttle(0.0), paused_hosts=PAUSED)
 
 
 def local_client(read_timeout_seconds: float = 5.0) -> ThrottledClient:
@@ -201,3 +208,51 @@ def test_an_address_that_redirects_without_end_is_not_retried() -> None:
         ThrottledClient(SOURCE_ID, following, Throttle(0.0)).get(URL)
 
     assert route.call_count == 3
+
+
+@respx.mock
+def test_a_paused_host_is_sent_no_request() -> None:
+    route = respx.get(URL).mock(return_value=httpx.Response(200, content=PAYLOAD))
+
+    with pytest.raises(SourcePaused, match="example.test is paused"):
+        paused_client().get(URL)
+    assert not route.called
+
+
+@respx.mock
+def test_a_host_not_paused_is_asked_by_a_client_pausing_another() -> None:
+    respx.get(ELSEWHERE).mock(return_value=httpx.Response(200, content=PAYLOAD))
+
+    assert paused_client().get(ELSEWHERE) == PAYLOAD
+
+
+@respx.mock
+def test_a_redirect_onto_a_paused_host_is_not_followed() -> None:
+    respx.get(ELSEWHERE).mock(return_value=httpx.Response(302, headers={"location": URL}))
+    route = respx.get(URL).mock(return_value=httpx.Response(200, content=PAYLOAD))
+
+    with pytest.raises(SourcePaused):
+        paused_client(httpx.Client(follow_redirects=True)).get(ELSEWHERE)
+    assert not route.called
+
+
+def test_paused_hosts_are_named_apart_by_commas(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SOURCE_PAUSED_HOSTS", "api.bseindia.com, Example.Test ,")
+
+    assert SourceSettings().source_paused_hosts == {"api.bseindia.com", "example.test"}
+
+
+@pytest.mark.parametrize("named", ["https://api.bseindia.com", "api.bseindia.com:443"])
+def test_a_paused_host_named_as_an_address_is_refused(
+    monkeypatch: pytest.MonkeyPatch, named: str
+) -> None:
+    monkeypatch.setenv("SOURCE_PAUSED_HOSTS", named)
+
+    with pytest.raises(ValueError, match="without scheme, port or path"):
+        SourceSettings()
+
+
+def test_no_host_is_paused_unless_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SOURCE_PAUSED_HOSTS")
+
+    assert SourceSettings(_env_file=None).source_paused_hosts == frozenset()
