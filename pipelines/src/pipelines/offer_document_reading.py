@@ -151,7 +151,7 @@ def _price_basis(pages: Sequence[Page], payload: bytes) -> tuple[list[PrintedVal
         shares = read_shares(texts)
         values.append(shares)
         if years:
-            values.append(read_profit(texts, years, shares))
+            values += read_profit(texts, years, shares)
     except UntrustedProfit as refusal:
         faults.append(str(refusal))
     try:
