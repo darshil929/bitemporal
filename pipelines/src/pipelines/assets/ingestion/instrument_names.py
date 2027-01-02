@@ -19,7 +19,7 @@ from pipelines.facts import persist_face_values, persist_names, record_ingestion
 from pipelines.models.identity import InstrumentFaceValueRecord, InstrumentNameRecord
 from pipelines.resources import Database, NseLists, ScripLists
 from pipelines.sources.bse import scrip_list
-from pipelines.sources.errors import SourceError
+from pipelines.sources.errors import SourceError, SourcePaused
 from pipelines.sources.nse import equity_list
 from pipelines.sources.registry import SourceDefinition
 
@@ -94,17 +94,26 @@ def ingest_names[T](
     choose_face_values: Callable[[list[T], psycopg.Connection], dict[str, Decimal]],
     collected_on: date,
 ) -> MaterializeResult[None]:
-    """Read every part of a source's list, then write the names and face values drawn from them."""
+    """Read every part of a source's list, then write the names and face values drawn from them.
+
+    A part on a paused host is not asked, and the list then names nothing, as one read in part.
+    """
     source_id = definition.source_id
     version = definition.version_for(collected_on)
     listings: list[T] = []
-    failed = written = valued = 0
+    failed = paused = written = valued = 0
 
     with database.connect() as connection:
         for part in parts:
             partition = f"{part.lower()}-{collected_on:%Y%m%d}"
             try:
                 listed = read(part)
+            except SourcePaused as pause:
+                paused += 1
+                context.log.warning(
+                    "list not asked",
+                    extra={"source_id": source_id, "part": part, "detail": str(pause)},
+                )
             except SourceError as failure:
                 failed += 1
                 record_ingestion(
@@ -123,7 +132,7 @@ def ingest_names[T](
 
         # An ISIN one part names is otherwise named from another, so a list read in part names
         # nothing.
-        if not failed:
+        if not (failed or paused):
             names = choose(listings, connection)
             written = persist_names(
                 connection, fresh_names(connection, source_id, names, collected_on)
@@ -139,14 +148,16 @@ def ingest_names[T](
         extra={
             "source_id": source_id,
             "failed": failed,
+            "paused": paused,
             "written": written,
             "face_values": valued,
         },
     )
     return MaterializeResult(
         metadata={
-            "lists": len(parts) - failed,
+            "lists": len(parts) - failed - paused,
             "failed": failed,
+            "paused": paused,
             "written": written,
             "face_values": valued,
             "collected_on": collected_on.isoformat(),

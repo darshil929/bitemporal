@@ -103,14 +103,36 @@ def test_actions_excused_or_withdrawn_from_an_answer_are_counted_and_fail_nothin
     )
 
     assert excused.is_clean
-    assert "  corporate_actions      ranges 28  failed 0  excused 9  withdrawn 3" in excused.lines()
+    assert (
+        "  corporate_actions      ranges 28  failed 0  excused 9  withdrawn 3  paused -"
+        in excused.lines()
+    )
+
+
+def test_years_and_lists_on_a_paused_host_are_counted_and_fail_nothing() -> None:
+    paused = report(
+        counts={
+            "corporate_actions": {"ranges": 26, "failed": 0, "paused": 3},
+            "bse_instrument_names": {"lists": 0, "failed": 0, "paused": 3},
+        }
+    )
+
+    assert paused.is_clean
+    assert (
+        "  corporate_actions      ranges 26  failed 0  excused -  withdrawn -  paused 3"
+        in paused.lines()
+    )
+    assert "  bse_instrument_names   lists 0  failed 0  paused 3" in paused.lines()
 
 
 def test_a_count_a_run_did_not_report_shows_as_a_dash() -> None:
     """A run recorded from before a count existed reports what it counted then."""
     earlier = report(counts={"corporate_actions": {"ranges": 28, "failed": 0}})
 
-    assert "  corporate_actions      ranges 28  failed 0  excused -  withdrawn -" in earlier.lines()
+    assert (
+        "  corporate_actions      ranges 28  failed 0  excused -  withdrawn -  paused -"
+        in earlier.lines()
+    )
 
 
 def test_checks_are_counted_by_their_outcome_and_severity() -> None:

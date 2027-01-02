@@ -9,6 +9,12 @@ from fixtures.database import MIGRATION_SCHEMA, SEED_SCHEMA
 from pipelines.db.schema import CAPTURES_VIEW, FEATURES_VIEW, Base
 
 
+@pytest.fixture(autouse=True)
+def unpaused_sources(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every source host is asked, whatever the environment file pauses."""
+    monkeypatch.setenv("SOURCE_PAUSED_HOSTS", "")
+
+
 @pytest.fixture
 def migrated_connection(migrated: Config, postgres_dsn: str) -> Iterator[psycopg.Connection]:
     with psycopg.connect(

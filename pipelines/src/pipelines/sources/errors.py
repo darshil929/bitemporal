@@ -17,6 +17,14 @@ class SourceUnavailable(SourceError):
     """The source could not be reached, or its answer was an error or unreadable."""
 
 
+class SourcePaused(SourceError):
+    """The source's host is paused for this installation, so no request was sent.
+
+    The flows count a range of corporate actions or a list of securities not asked as paused, and
+    record no attempt. Any other reader fails as it does when a source does not answer.
+    """
+
+
 class UnknownSchemaVersion(SourceError):
     """No registered schema version covers the requested date."""
 

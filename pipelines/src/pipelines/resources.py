@@ -70,6 +70,7 @@ class Bhavcopies(ConfigurableResource[None]):
             definition.source_id,
             httpx.Client(headers={"User-Agent": agent}, follow_redirects=True),
             Throttle(1 / definition.requests_per_second),
+            paused_hosts=settings.source_paused_hosts,
         )
 
         if venue == "NSE":
@@ -90,6 +91,7 @@ class CorporateActions(ConfigurableResource[None]):
             definition.source_id,
             httpx.Client(headers={"User-Agent": settings.source_user_agent}, follow_redirects=True),
             Throttle(1 / definition.requests_per_second),
+            paused_hosts=settings.source_paused_hosts,
         )
         return BseCorporateActions(
             client, DiskCache(settings.source_cache_dir), definition.base_url
@@ -109,6 +111,7 @@ class ScripLists(ConfigurableResource[None]):
             definition.source_id,
             httpx.Client(headers={"User-Agent": settings.source_user_agent}, follow_redirects=True),
             Throttle(1 / definition.requests_per_second),
+            paused_hosts=settings.source_paused_hosts,
         )
         return BseScripList(client, DiskCache(settings.source_cache_dir), definition.base_url)
 
@@ -126,6 +129,7 @@ class NseLists(ConfigurableResource[None]):
             definition.source_id,
             httpx.Client(headers={"User-Agent": BROWSER_USER_AGENT}, follow_redirects=True),
             Throttle(1 / definition.requests_per_second),
+            paused_hosts=settings.source_paused_hosts,
         )
         return NseEquityList(client, DiskCache(settings.source_cache_dir), definition.base_url)
 
@@ -143,6 +147,7 @@ class NseActions(ConfigurableResource[None]):
             definition.source_id,
             httpx.Client(headers={"User-Agent": BROWSER_USER_AGENT}, follow_redirects=True),
             Throttle(1 / definition.requests_per_second),
+            paused_hosts=settings.source_paused_hosts,
         )
         return NseCorporateActions(
             client, DiskCache(settings.source_cache_dir), definition.base_url
@@ -165,6 +170,7 @@ class Deliveries(ConfigurableResource[None]):
             definition.source_id,
             httpx.Client(headers={"User-Agent": agent}, follow_redirects=True),
             Throttle(1 / definition.requests_per_second),
+            paused_hosts=settings.source_paused_hosts,
         )
 
         if venue == "NSE":
@@ -185,6 +191,7 @@ class PublicIssues(ConfigurableResource[None]):
             definition.source_id,
             httpx.Client(headers={"User-Agent": settings.source_user_agent}, follow_redirects=True),
             Throttle(1 / definition.requests_per_second),
+            paused_hosts=settings.source_paused_hosts,
         )
         return BsePublicIssues(client, DiskCache(settings.source_cache_dir), definition.base_url)
 
@@ -208,6 +215,7 @@ class IssueBooks(ConfigurableResource[None]):
             definition.source_id,
             httpx.Client(headers={"User-Agent": settings.source_user_agent}, follow_redirects=True),
             throttle,
+            paused_hosts=settings.source_paused_hosts,
         )
         return BseIpoSubscription(client, DiskCache(settings.source_cache_dir), definition.base_url)
 
@@ -219,11 +227,13 @@ class OfferDocuments(ConfigurableResource[None]):
         return next(item for item in load_definitions() if item.source_id == OFFER_DOCUMENT_SOURCE)
 
     def adapter(self) -> BseOfferDocuments:
+        settings = SourceSettings()
         definition = self.definition()
         client = ThrottledClient(
             definition.source_id,
             httpx.Client(follow_redirects=True),
             Throttle(1 / definition.requests_per_second),
+            paused_hosts=settings.source_paused_hosts,
         )
-        cache = DiskCache(SourceSettings().source_cache_dir)
+        cache = DiskCache(settings.source_cache_dir)
         return BseOfferDocuments(client, cache, definition.base_url)

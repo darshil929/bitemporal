@@ -8,6 +8,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+import respx
 from alembic.config import Config
 from dagster import build_asset_context
 
@@ -485,3 +486,30 @@ def test_an_action_from_before_the_history_begins_belongs_to_the_first_listing(
         (SHRIRAM_OLD, SHRIRAM_NEW),
     )
     assert shriram == [(SHRIRAM_NEW,)]
+
+
+@respx.mock
+def test_a_year_on_a_paused_host_is_read_from_the_cache_alone(
+    database: PointedDatabase, postgres_dsn: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A year the cache holds is read. One it does not hold is not asked and fails nothing, and the
+    ingestion log records it nowhere."""
+    monkeypatch.setenv("SOURCE_PAUSED_HOSTS", "api.bseindia.com")
+    monkeypatch.setenv("SOURCE_CACHE_DIR", str(tmp_path))
+    held = tmp_path / "bse_corporate_actions" / RECORDED[YEAR_2024]
+    held.parent.mkdir()
+    held.write_bytes((CASSETTES / RECORDED[YEAR_2024]).read_bytes())
+    venue = respx.get(url__startswith=CorporateActions().definition().base_url)
+
+    result = ingest_actions(
+        build_asset_context(), database, CorporateActions(), [YEAR_2024, YEAR_2025], COLLECTED_ON
+    )
+
+    metadata = dict(result.metadata)
+    assert not venue.called
+    assert (metadata["ranges"], metadata["failed"], metadata["paused"]) == (1, 0, 1)
+    assert rows(postgres_dsn, "select partition_key, outcome from ingestion_log") == [
+        ("20240101-20241231", "succeeded")
+    ]
+    [(stored,)] = rows(postgres_dsn, "select count(*) from corporate_action")
+    assert stored > 0

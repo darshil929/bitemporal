@@ -22,7 +22,7 @@ from pipelines.facts import persist_actions, record_ingestion
 from pipelines.models.corporate_action import CorporateActionRecord
 from pipelines.resources import Bhavcopies, CorporateActions, Database
 from pipelines.sources.bse.corporate_actions import ScripResolver, Stretch, years
-from pipelines.sources.errors import SchemaDrift, SourceError
+from pipelines.sources.errors import SchemaDrift, SourceError, SourcePaused
 from pipelines.sources.registry import SourceDefinition
 
 GROUP = "ingestion"
@@ -295,11 +295,12 @@ def collect_ranges(
     standing for the venue-local identifier it was listed under. A stored action the answer lacks
     fails its range unless the venue has stopped trading the instrument, and is then excused; the
     actions a failed answer holds are stored all the same, and nothing is withdrawn on its word. A
-    stored text a complete answer replaces with other actions for its day is withdrawn.
+    stored text a complete answer replaces with other actions for its day is withdrawn. A range the
+    cache does not hold on a paused host is not asked, and leaves what is stored for it as it is.
     """
     version = definition.version_for(collected_on)
     trading = traded_at(connection, venue, collected_on, current)
-    read = failed = written = excused = withdrawn = 0
+    read = failed = paused = written = excused = withdrawn = 0
 
     for first, last in ranges:
         partition = f"{first:%Y%m%d}-{last:%Y%m%d}"
@@ -311,6 +312,13 @@ def collect_ranges(
             if outside:
                 raise SchemaDrift(f"answer for {partition} holds ex-dates {outside[:3]} outside it")
             held = held_actions(connection, definition.source_id, first, last, current)
+        except SourcePaused as pause:
+            paused += 1
+            context.log.warning(
+                "corporate actions not asked",
+                extra={"source_id": definition.source_id, "range": partition, "detail": str(pause)},
+            )
+            continue
         except SourceError as failure:
             adapter.set_aside(first, last, collected_on)
             record_ingestion(
@@ -413,6 +421,7 @@ def collect_ranges(
             "source_id": definition.source_id,
             "ranges": read,
             "failed": failed,
+            "paused": paused,
             "written": written,
             "excused": excused,
             "withdrawn": withdrawn,
@@ -422,6 +431,7 @@ def collect_ranges(
         metadata={
             "ranges": read,
             "failed": failed,
+            "paused": paused,
             "written": written,
             "excused": excused,
             "withdrawn": withdrawn,
