@@ -24,11 +24,15 @@ models:
           the last financial year, or net_asset_value for a lender or an insurer; company_ratio
           the price of the whole over it; and middle_ratio that of the middle company compared.
           peer_close, peer_earnings or peer_net_asset_value, and peer_ratio are of each listed
-          company the offer document names.
+          company the offer document names. For financial_record, profit is what belongs to the
+          shareholders, in rupees or as the earnings of a share, and cash_from_operations what the
+          operations brought in, each of one year and met above zero.
         data_tests: [not_null]
       - name: item
         data_type: text
-        description: The listed company a peer's input is of. Empty for an input of the issue.
+        description: >
+          The listed company a peer's input is of, or the last day of the year a figure of the
+          record is of, year 1 being the latest where it was not read. Empty for any other.
         data_tests: [not_null]
       - name: value
         data_type: numeric

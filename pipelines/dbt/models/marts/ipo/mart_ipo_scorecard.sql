@@ -21,6 +21,22 @@ valuation as (
             99, greatest(1, round(100 * middle_ratio / (middle_ratio + company_ratio)))
         )::integer as score
     from {{ ref('int_ipo_valuation') }}
+),
+
+record as (
+    select
+        issue_id,
+        board,
+        count(*) filter (where question = 'profit' and is_met) as profits,
+        count(*) filter (where question = 'cash_from_operations' and is_met) as cash_years,
+        max(read_at) as as_of_timestamp,
+        -- A lender is told as one before what was not read of it.
+        coalesce(
+            min(missing_reason) filter (where missing_reason <> 'figures_not_read'),
+            min(missing_reason)
+        ) as missing_reason
+    from {{ ref('int_ipo_financial_checks') }}
+    group by issue_id, board
 )
 
 select
@@ -88,3 +104,29 @@ select
                 end
     end as summary
 from valuation
+union all
+select
+    issue_id,
+    board as model,
+    missing_reason as not_scored_reason,
+    as_of_timestamp,
+    'financial_record' as component,
+    1 as definition_version,
+    'provisional' as weight_status,
+    0.25::numeric(3, 2) as weight,
+    'The part of six questions answered yes, out of 100: whether the company made a profit for its '
+    || 'shareholders in each of its last three full financial years, and whether its operations '
+    || 'brought in cash in each of them. Where the amount of a profit is not proved, the earnings '
+    || 'of a share tell it from a loss. The size of a profit or of a sum of cash is not weighed, '
+    || 'and a figure a little below zero counts as one far below. A draft prospectus alone is not '
+    || 'scored, nor is a lender or an insurer, whose cash moves with what it lends or with '
+    || 'premiums and claims.' as definition,
+    case when missing_reason is null then round(100.0 * (profits + cash_years) / 6)::integer end
+        as score,
+    case
+        when missing_reason is null
+            then
+                'A profit in ' || profits || ' of the last 3 financial years, and cash from '
+                || 'operations in ' || cash_years || '.'
+    end as summary
+from record
