@@ -1,0 +1,163 @@
+version: 2
+
+models:
+  - name: int_ipo_financial_checks
+    description: >
+      Two questions of each of the last three full financial years of a company, one row per issue,
+      question and year: whether it made a profit, and whether its operations brought in cash.
+    columns:
+      - name: issue_id
+        description: The issue.
+        data_tests: [not_null]
+      - name: board
+        description: mainboard or sme.
+      - name: question
+        description: profit or cash_from_operations.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [profit, cash_from_operations]
+      - name: place
+        description: 1 for the latest year, to 3.
+        data_tests: [not_null]
+      - name: year_end
+        description: The last day of the year. Absent where it was not read.
+      - name: document_id
+        description: The latest offer document. Absent where none has been read.
+      - name: document_kind
+        description: drhp, rhp or prospectus.
+      - name: source_id
+        description: Where it was published.
+      - name: missing_reason
+        description: >
+          Why there is no answer: no_offer_document; draft_alone, where no later document is held;
+          lender_or_insurer, whose cash moves with what it lends or with premiums and claims; or
+          figures_not_read, one rounded to nothing among them.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [no_offer_document, draft_alone, lender_or_insurer, figures_not_read]
+      - name: value
+        description: >
+          The profit that belongs to the shareholders, or the cash, below zero for a loss or for
+          cash that went out.
+      - name: unit
+        description: rupees, or rupees_per_share for a profit known from the earnings of a share alone.
+      - name: page
+        description: The page it stands on.
+      - name: quote
+        description: The words it stands in.
+      - name: is_met
+        description: Whether the value is above zero.
+      - name: read_at
+        description: >
+          When it was read. Of an answer that is missing, when its document was, or the issue first
+          seen where there is none.
+        data_tests: [not_null]
+
+unit_tests:
+  - name: a_year_answers_by_the_sign_of_its_figure
+    description: >
+      Issue 1 made a profit in two years of three and had cash in one. Of issue 2 the profit is
+      known from the earnings of a share, a year between two was not read, and a figure rounded to
+      nothing is no answer. A fourth year is not asked about.
+    model: int_ipo_financial_checks
+    given:
+      - input: ref('mart_ipo_issues')
+        rows:
+          - {issue_id: 1}
+          - {issue_id: 2}
+      - input: ref('int_ipo_offer_parts')
+        format: csv
+        rows: |
+          issue_id,document_id,document_kind,part
+          1,11,rhp,fresh_issue
+          1,11,rhp,offer_for_sale
+          2,12,prospectus,fresh_issue
+      - input: ref('stg_ipo_document_facts')
+        format: csv
+        rows: |
+          document_id,field,item,number,rupees
+          11,basic_eps,2026-03-31,1.5,1.5
+          11,basic_eps,2025-03-31,0.5,0.5
+          11,basic_eps,2024-03-31,-2,-2
+          11,basic_eps,2023-03-31,-3,-3
+          11,profit,2026-03-31,15,15000000
+          11,earlier_profit,2025-03-31,5,5000000
+          11,earlier_profit,2024-03-31,-20,-20000000
+          11,cash_from_operations,2026-03-31,-1,-1000000
+          11,cash_from_operations,2025-03-31,0.01,10000
+          11,cash_from_operations,2024-03-31,-3,-3000000
+          12,basic_eps,2026-03-31,5.58,5.58
+          12,basic_eps,2024-03-31,0.03,0.03
+          12,basic_eps,2023-03-31,1,1
+          12,earlier_profit,2024-03-31,0.00,0
+          12,cash_from_operations,2026-03-31,0.00,0
+          12,cash_from_operations,2024-03-31,1,1000000
+    expect:
+      format: csv
+      rows: |
+        issue_id,question,place,year_end,value,unit,is_met,missing_reason
+        1,profit,1,2026-03-31,15000000,rupees,true,
+        1,profit,2,2025-03-31,5000000,rupees,true,
+        1,profit,3,2024-03-31,-20000000,rupees,false,
+        1,cash_from_operations,1,2026-03-31,-1000000,rupees,false,
+        1,cash_from_operations,2,2025-03-31,10000,rupees,true,
+        1,cash_from_operations,3,2024-03-31,-3000000,rupees,false,
+        2,profit,1,2026-03-31,5.58,rupees_per_share,true,
+        2,profit,2,,,,,figures_not_read
+        2,profit,3,2024-03-31,0.03,rupees_per_share,true,
+        2,cash_from_operations,1,2026-03-31,,,,figures_not_read
+        2,cash_from_operations,2,,,,,figures_not_read
+        2,cash_from_operations,3,2024-03-31,1000000,rupees,true,
+
+  - name: a_lender_and_a_draft_are_asked_nothing_they_cannot_answer
+    description: A lender answers of its profit alone, a draft of nothing, and issue 3 has no document.
+    model: int_ipo_financial_checks
+    given:
+      - input: ref('mart_ipo_issues')
+        rows:
+          - {issue_id: 1, first_seen_at: "2026-12-21 11:00+05:30"}
+          - {issue_id: 2, first_seen_at: "2026-12-21 11:00+05:30"}
+          - {issue_id: 3, first_seen_at: "2026-12-21 11:00+05:30"}
+      - input: ref('int_ipo_offer_parts')
+        format: csv
+        rows: |
+          issue_id,document_id,document_kind,part,read_at
+          1,11,rhp,fresh_issue,2026-12-24 09:00+05:30
+          2,12,drhp,fresh_issue,2026-12-24 09:00+05:30
+      - input: ref('stg_ipo_document_facts')
+        format: csv
+        rows: |
+          document_id,field,item,number,rupees,read_at
+          11,business,,,,2026-12-28 09:00+05:30
+          11,basic_eps,2026-03-31,1,1,2026-12-28 09:00+05:30
+          11,basic_eps,2025-03-31,1,1,2026-12-28 09:00+05:30
+          11,basic_eps,2024-03-31,1,1,2026-12-28 09:00+05:30
+          11,cash_from_operations,2026-03-31,1,1,2026-12-28 09:00+05:30
+          12,basic_eps,2024-03-31,1,1,2026-12-28 09:00+05:30
+          12,basic_eps,2023-03-31,1,1,2026-12-28 09:00+05:30
+          12,basic_eps,2022-03-31,1,1,2026-12-28 09:00+05:30
+    expect:
+      format: csv
+      rows: |
+        issue_id,question,place,is_met,missing_reason,read_at
+        1,profit,1,true,,2026-12-28 09:00+05:30
+        1,profit,2,true,,2026-12-28 09:00+05:30
+        1,profit,3,true,,2026-12-28 09:00+05:30
+        1,cash_from_operations,1,,lender_or_insurer,2026-12-28 09:00+05:30
+        1,cash_from_operations,2,,lender_or_insurer,2026-12-24 09:00+05:30
+        1,cash_from_operations,3,,lender_or_insurer,2026-12-24 09:00+05:30
+        2,profit,1,,draft_alone,2026-12-28 09:00+05:30
+        2,profit,2,,draft_alone,2026-12-28 09:00+05:30
+        2,profit,3,,draft_alone,2026-12-28 09:00+05:30
+        2,cash_from_operations,1,,draft_alone,2026-12-24 09:00+05:30
+        2,cash_from_operations,2,,draft_alone,2026-12-24 09:00+05:30
+        2,cash_from_operations,3,,draft_alone,2026-12-24 09:00+05:30
+        3,profit,1,,no_offer_document,2026-12-21 11:00+05:30
+        3,profit,2,,no_offer_document,2026-12-21 11:00+05:30
+        3,profit,3,,no_offer_document,2026-12-21 11:00+05:30
+        3,cash_from_operations,1,,no_offer_document,2026-12-21 11:00+05:30
+        3,cash_from_operations,2,,no_offer_document,2026-12-21 11:00+05:30
+        3,cash_from_operations,3,,no_offer_document,2026-12-21 11:00+05:30
