@@ -2,8 +2,10 @@
 
 import json
 from datetime import date, datetime
+from pathlib import Path
 
 import pytest
+import respx
 from alembic.config import Config
 from dagster import AssetCheckResult, MaterializeResult, build_asset_context
 from test_ipo_issue_asset import rows
@@ -29,6 +31,22 @@ CONTRADICTING = (*PEERS[:-1], (PEERS[-1][0], "102.56", "14.98", "6.30", "6.25"))
 SOLD = ("Offer for Sale", "Nil", stated("16,191,500"), stated("16,191,500"), "")
 
 
+def drawn_list(
+    companies: tuple[str, ...] = COMPANIES,
+    uploaded: str = "20261223224238",
+    has_final: bool = False,
+) -> bytes:
+    """The exchange's list naming each company's red herring prospectus."""
+    blank = {"DRHP_Doc": None, "Prospectus": None}
+    table = [
+        {**blank, "Scrip_Name": f"{name} Ltd.", "Red_Herring_Prospectus": f"{name}_{uploaded}.pdf"}
+        for name in companies
+    ]
+    if has_final:
+        table[0]["Prospectus"] = f"{companies[0]}_final_20261224090000.pdf"
+    return json.dumps({"table": table}).encode()
+
+
 class DrawnDocuments(OfferDocuments):
     """The real adapter, answering a list of two companies with a drawn file each. What is asked of
     the first can fail, and the file of the second is always whole."""
@@ -46,15 +64,7 @@ class DrawnDocuments(OfferDocuments):
         def fetch_list(asked_on: date) -> bytes:
             if self.first == "no list":
                 raise SourceUnavailable("the venue did not serve the list")
-            blank = {"DRHP_Doc": None, "Prospectus": None}
-            names = [(name, f"{name}_{self.uploaded}.pdf") for name in COMPANIES]
-            table = [
-                {**blank, "Scrip_Name": f"{name} Ltd.", "Red_Herring_Prospectus": path}
-                for name, path in names
-            ]
-            if self.has_final:
-                table[0]["Prospectus"] = f"{COMPANIES[0]}_final_20261224090000.pdf"
-            return json.dumps({"table": table}).encode()
+            return drawn_list(uploaded=self.uploaded, has_final=self.has_final)
 
         def fetch_file(document: OfferDocument) -> bytes:
             is_first = document.company.startswith(COMPANIES[0]) and document.kind == "rhp"
@@ -68,17 +78,19 @@ class DrawnDocuments(OfferDocuments):
             basis = price_basis(CONTRADICTING if kind == "contradicting peer" else PEERS)
             return pdf(prose(name, IDENTITY, document.kind) + table, basis, cash_flow_statement())
 
-        adapter.fetch_list = fetch_list  # type: ignore[method-assign]
+        if self.first != "paused list":
+            adapter.fetch_list = fetch_list  # type: ignore[method-assign]
         adapter.fetch_file = fetch_file  # type: ignore[method-assign]
         return adapter
 
 
 @pytest.fixture
 def database(
-    migrated: Config, postgres_dsn: str, monkeypatch: pytest.MonkeyPatch
+    migrated: Config, postgres_dsn: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> PointedDatabase:
-    """Two issues are forthcoming, opening on 28 December."""
+    """Two issues are forthcoming, opening on 28 December. No list is held."""
     monkeypatch.setattr(india_clock, "now", lambda: READ_AT)
+    monkeypatch.setenv("SOURCE_CACHE_DIR", str(tmp_path))
     database = PointedDatabase(dsn=postgres_dsn)
     with database.connect() as connection:
         for number, company in enumerate(COMPANIES, 8172):
@@ -230,6 +242,79 @@ def test_a_file_that_cannot_be_read_is_set_aside_to_be_fetched_again(
 
 
 def test_a_list_not_served_is_named_and_asked_for_again(database: PointedDatabase) -> None:
+    counts, check = read(database, first="no list")
+
+    assert (counts["added"], faults(check)) == (0, ["list: the venue did not serve the list"])
+
+
+def hold_list(cache: Path, day: str, payload: bytes) -> None:
+    folder = cache / "bse_offer_documents"
+    folder.mkdir(exist_ok=True)
+    (folder / f"list-as-of-{day}.json").write_bytes(payload)
+
+
+def test_a_list_not_served_gives_way_to_the_newest_held_from_a_day_before(
+    database: PointedDatabase, tmp_path: Path
+) -> None:
+    """A document already held is read by a new reader without the exchange, and the missing list
+    is named."""
+    hold_list(tmp_path, "20261223", drawn_list(COMPANIES[:1]))
+    hold_list(tmp_path, "20261224", drawn_list())
+
+    counts, check = read(database, first="no list")
+
+    assert counts["added"] == 2
+    assert faults(check) == ["list: the venue did not serve the list; read as listed on 2026-12-24"]
+
+
+@respx.mock
+def test_a_list_on_a_paused_host_gives_way_to_a_held_one_without_a_request(
+    database: PointedDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SOURCE_PAUSED_HOSTS", "api.bseindia.com")
+    venue = respx.get(url__startswith=OfferDocuments().definition().base_url)
+    hold_list(tmp_path, "20261224", drawn_list())
+
+    counts, check = read(database, first="paused list")
+
+    assert not venue.called
+    assert counts["added"] == 2
+    paused = "bse_offer_documents is not asked: api.bseindia.com is paused"
+    assert faults(check) == [f"list: {paused}; read as listed on 2026-12-24"]
+
+
+def test_a_prospectus_is_not_missed_from_a_held_list_older_than_the_bidding(
+    database: PointedDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A list from before bidding opened need not name a prospectus published since."""
+    monkeypatch.setattr(india_clock, "now", lambda: datetime(2026, 12, 29, 9, tzinfo=INDIA))
+    hold_list(tmp_path, "20261227", drawn_list(COMPANIES[:1]))
+
+    _, check = read(database, first="no list")
+
+    assert faults(check) == ["list: the venue did not serve the list; read as listed on 2026-12-27"]
+
+
+def test_a_held_list_from_after_the_bidding_opened_still_names_a_missing_prospectus(
+    database: PointedDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(india_clock, "now", lambda: datetime(2026, 12, 29, 9, tzinfo=INDIA))
+    hold_list(tmp_path, "20261228", drawn_list(COMPANIES[:1]))
+
+    _, check = read(database, first="no list")
+
+    assert faults(check) == [
+        "list: the venue did not serve the list; read as listed on 2026-12-28",
+        "Transline Technologies Limited: no red herring prospectus is found",
+    ]
+
+
+def test_a_list_held_from_the_day_asked_or_after_does_not_stand_in(
+    database: PointedDatabase, tmp_path: Path
+) -> None:
+    hold_list(tmp_path, "20261225", drawn_list())
+    hold_list(tmp_path, "20261226", drawn_list())
+
     counts, check = read(database, first="no list")
 
     assert (counts["added"], faults(check)) == (0, ["list: the venue did not serve the list"])
